@@ -1,0 +1,109 @@
+package io.github.some_example_name.sim
+
+import com.badlogic.gdx.math.Vector2
+import com.badlogic.gdx.physics.box2d.Body
+import com.badlogic.gdx.physics.box2d.joints.DistanceJoint
+import com.badlogic.gdx.physics.box2d.joints.DistanceJointDef
+import com.badlogic.gdx.physics.box2d.joints.RevoluteJoint
+import com.badlogic.gdx.physics.box2d.joints.RevoluteJointDef
+import com.badlogic.gdx.physics.box2d.joints.WeldJoint
+import com.badlogic.gdx.physics.box2d.joints.WeldJointDef
+
+/**
+ * Fabrique de liaisons mécaniques Box2D.
+ *
+ * Toutes les méthodes enregistrent la liaison créée dans [PhysicsWorld.joints]
+ * pour permettre la sérialisation et le nettoyage centralisé.
+ *
+ * Stratégie de définition : on instancie explicitement les [*JointDef] libGDX
+ * puis on appelle [com.badlogic.gdx.physics.box2d.World.createJoint]. Cela reste
+ * compatible avec n'importe quelle version de gdx-box2d sans dépendre du DSL
+ * ktx-box2d pour les joints (dont l'API peut varier selon la version).
+ */
+object JointFactory {
+
+    /**
+     * **Ancrage rigide** : soude [bodyA] et [bodyB] ensemble sans degrés de liberté.
+     *
+     * Usage typique : fixer un objet au décor (en passant un corps statique comme [bodyA]).
+     *
+     * @param anchor Point d'ancrage dans le repère monde.
+     */
+    fun createWeld(
+        physicsWorld: PhysicsWorld,
+        bodyA: Body,
+        bodyB: Body,
+        anchor: Vector2
+    ): WeldJoint {
+        val def = WeldJointDef().apply {
+            initialize(bodyA, bodyB, anchor)
+            referenceAngle = bodyB.angle - bodyA.angle
+        }
+        return (physicsWorld.world.createJoint(def) as WeldJoint)
+            .also { physicsWorld.joints.add(it) }
+    }
+
+    /**
+     * **Rotule / pivot** : laisse [bodyB] pivoter librement autour d'[anchor]
+     * par rapport à [bodyA].
+     *
+     * @param anchor       Point de pivot dans le repère monde.
+     * @param enableMotor  Active le moteur de rotation.
+     * @param motorSpeed   Vitesse angulaire cible du moteur (rad/s).
+     * @param maxTorque    Couple maximal que le moteur peut exercer (N·m).
+     * @param enableLimits Active les butées angulaires.
+     * @param lowerAngle   Angle minimal autorisé (rad).
+     * @param upperAngle   Angle maximal autorisé (rad).
+     */
+    fun createRevolute(
+        physicsWorld: PhysicsWorld,
+        bodyA: Body,
+        bodyB: Body,
+        anchor: Vector2,
+        enableMotor: Boolean = false,
+        motorSpeed: Float = 0f,
+        maxTorque: Float = 0f,
+        enableLimits: Boolean = false,
+        lowerAngle: Float = 0f,
+        upperAngle: Float = 0f
+    ): RevoluteJoint {
+        val def = RevoluteJointDef().apply {
+            initialize(bodyA, bodyB, anchor)
+            this.enableMotor = enableMotor
+            this.motorSpeed = motorSpeed
+            this.maxMotorTorque = maxTorque
+            this.enableLimit = enableLimits
+            this.lowerAngle = lowerAngle
+            this.upperAngle = upperAngle
+        }
+        return (physicsWorld.world.createJoint(def) as RevoluteJoint)
+            .also { physicsWorld.joints.add(it) }
+    }
+
+    /**
+     * **Ressort / distance** : maintient une distance de référence entre
+     * deux points d'ancrage, avec amortissement optionnel (DistanceJoint).
+     *
+     * @param anchorA      Point d'attache sur [bodyA] (repère monde).
+     * @param anchorB      Point d'attache sur [bodyB] (repère monde).
+     * @param frequencyHz  Fréquence de résonance du ressort (Hz). 0 → liaison rigide.
+     * @param dampingRatio Ratio d'amortissement [0 = élastique, 1 = critique].
+     */
+    fun createSpring(
+        physicsWorld: PhysicsWorld,
+        bodyA: Body,
+        bodyB: Body,
+        anchorA: Vector2,
+        anchorB: Vector2,
+        frequencyHz: Float = 4f,
+        dampingRatio: Float = 0.5f
+    ): DistanceJoint {
+        val def = DistanceJointDef().apply {
+            initialize(bodyA, bodyB, anchorA, anchorB)
+            this.frequencyHz = frequencyHz
+            this.dampingRatio = dampingRatio
+        }
+        return (physicsWorld.world.createJoint(def) as DistanceJoint)
+            .also { physicsWorld.joints.add(it) }
+    }
+}

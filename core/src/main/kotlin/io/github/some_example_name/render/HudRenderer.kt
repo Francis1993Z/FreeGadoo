@@ -1,0 +1,177 @@
+package io.github.some_example_name.render
+
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.OrthographicCamera
+import com.badlogic.gdx.graphics.g2d.BitmapFont
+import com.badlogic.gdx.graphics.g2d.SpriteBatch
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer
+import com.badlogic.gdx.math.Vector2
+import com.badlogic.gdx.physics.box2d.BodyDef
+import com.badlogic.gdx.utils.Disposable
+import io.github.some_example_name.sim.PhysicsWorld
+import io.github.some_example_name.sim.SimulationState
+import ktx.graphics.use
+
+/**
+ * Système de télémétrie et HUD (Heads-Up Display).
+ *
+ * Responsabilités :
+ * - Dessiner les **vecteurs** vitesse linéaire (vert) et force gravitationnelle (rouge)
+ *   directement dans l'espace monde (coordonnées Box2D) via [ShapeRenderer].
+ * - Afficher un **overlay texte** en coordonnées écran via [SpriteBatch] :
+ *   état de la simulation, compteur de pas, gravité, et télémétrie du corps sélectionné
+ *   (vitesse, vélocité angulaire, énergie cinétique estimée).
+ *
+ * ### Vecteurs affichés par corps
+ * | Vecteur       | Couleur  | Représentation                         |
+ * |---------------|----------|----------------------------------------|
+ * | Vitesse v     | Vert     | Flèche depuis le centre de masse       |
+ * | Gravity       | Rouge    | Flèche dirigée vers le bas             |
+ *
+ * Pour les forces de réaction et les forces appliquées, Box2D ne les expose pas
+ * directement entre les pas. On peut les approximer via `getMass() * acceleration`
+ * si l'accélération est dérivée numériquement entre deux pas.
+ */
+class HudRenderer : Disposable {
+
+    private val batch = SpriteBatch()
+    private val font = BitmapFont()
+    private val shapeRenderer = ShapeRenderer()
+    private val sb = StringBuilder(512)
+
+    /** Échelle d'affichage des vecteurs vitesse (mètres affichés par m/s). */
+    private val velocityScale = 0.15f
+
+    /** Longueur fixe de la flèche de gravité (mètres). */
+    private val gravityArrowLength = 1.5f
+
+    // Vecteur temporaire réutilisable (évite les allocations par frame).
+    private val tmpVec = Vector2()
+
+    // ----------------------------------------------------------------------------------
+    // Point d'entrée principal
+    // ----------------------------------------------------------------------------------
+
+    fun render(
+        physicsWorld: PhysicsWorld,
+        state: SimulationState,
+        stepCount: Long,
+        camera: OrthographicCamera,
+        selectedBodyIndex: Int = 0
+    ) {
+        renderVectors(physicsWorld, camera)
+        renderOverlay(physicsWorld, state, stepCount, selectedBodyIndex)
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Vecteurs dans l'espace monde
+    // ----------------------------------------------------------------------------------
+
+    private fun renderVectors(physicsWorld: PhysicsWorld, camera: OrthographicCamera) {
+        shapeRenderer.projectionMatrix = camera.combined
+        shapeRenderer.use(ShapeRenderer.ShapeType.Line) {
+            physicsWorld.bodies.forEach { body ->
+                if (body.type != BodyDef.BodyType.DynamicBody) return@forEach
+                val origin = body.position
+
+                // Vecteur vitesse linéaire (vert)
+                val vel = body.linearVelocity
+                if (vel.len2() > 0.001f) {
+                    tmpVec.set(origin).add(vel.x * velocityScale, vel.y * velocityScale)
+                    drawArrow(shapeRenderer, origin, tmpVec, Color.GREEN)
+                }
+
+                // Vecteur gravité (rouge) — direction normalisée × longueur fixe
+                val g = physicsWorld.gravity
+                if (g.len2() > 0.001f) {
+                    val gn = tmpVec.set(g).nor().scl(gravityArrowLength)
+                    val gTip = Vector2(origin).add(gn)
+                    drawArrow(shapeRenderer, origin, gTip, Color.RED)
+                }
+            }
+        }
+    }
+
+    /**
+     * Dessine une flèche de [from] à [to] avec une tête triangulaire.
+     */
+    private fun drawArrow(sr: ShapeRenderer, from: Vector2, to: Vector2, color: Color) {
+        sr.color = color
+        sr.line(from, to)
+
+        // Tête de flèche (deux petits segments)
+        val dir = Vector2(to).sub(from).nor().scl(0.15f)
+        val perp = Vector2(-dir.y, dir.x).scl(0.5f)
+        val base = Vector2(to).sub(dir)
+        sr.line(to, Vector2(base).add(perp))
+        sr.line(to, Vector2(base).sub(perp))
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Overlay texte (coordonnées écran, coin supérieur gauche)
+    // ----------------------------------------------------------------------------------
+
+    private fun renderOverlay(
+        physicsWorld: PhysicsWorld,
+        state: SimulationState,
+        stepCount: Long,
+        selectedBodyIndex: Int
+    ) {
+        batch.use {
+            sb.clear()
+
+            // --- État global ---
+            val stateLabel = when (state) {
+                SimulationState.Running      -> "▶ RUNNING"
+                SimulationState.Paused       -> "⏸ PAUSED  [SPACE] toggle  [→] step"
+                SimulationState.SteppingOnce -> "⏭ STEPPING..."
+            }
+            sb.appendLine(stateLabel)
+            sb.append("Step #").appendLine(stepCount)
+            sb.append("Bodies: ").append(physicsWorld.bodies.size)
+            sb.append("  Joints: ").appendLine(physicsWorld.joints.size)
+            sb.append("Gravity: (")
+            sb.append(physicsWorld.gravity.x.fmt()).append(", ")
+            sb.append(physicsWorld.gravity.y.fmt()).appendLine(") m/s²")
+            sb.appendLine()
+
+            // --- Télémétrie du corps sélectionné ---
+            val body = physicsWorld.bodies.getOrNull(selectedBodyIndex)
+            if (body != null) {
+                val id = body.userData as? String ?: "?"
+                sb.appendLine("── Body [$selectedBodyIndex] id:${id.take(8)}… ──")
+                sb.append("Position : (").append(body.position.x.fmt()).append(", ")
+                    .append(body.position.y.fmt()).appendLine(")")
+                sb.append("Velocity  v : (").append(body.linearVelocity.x.fmt()).append(", ")
+                    .append(body.linearVelocity.y.fmt()).append(")  |v|=")
+                    .append(body.linearVelocity.len().fmt()).appendLine(" m/s")
+                sb.append("Angular  ω : ").append(body.angularVelocity.fmt()).appendLine(" rad/s")
+                sb.append("Angle    θ : ").append(Math.toDegrees(body.angle.toDouble()).toFloat().fmt())
+                    .appendLine(" °")
+                val ke = 0.5f * body.mass * body.linearVelocity.len2() +
+                        0.5f * body.inertia * body.angularVelocity * body.angularVelocity
+                sb.append("KE         : ").append(ke.fmt()).appendLine(" J")
+                sb.append("Mass       : ").append(body.mass.fmt()).appendLine(" kg")
+                sb.appendLine("[TAB] next body")
+            } else {
+                sb.appendLine("No dynamic body in scene.")
+            }
+
+            font.color = Color.WHITE
+            font.draw(it, sb, 10f, Gdx.graphics.height - 10f)
+        }
+    }
+
+    private fun Float.fmt() = "%.3f".format(this)
+
+    // ----------------------------------------------------------------------------------
+    // Cycle de vie
+    // ----------------------------------------------------------------------------------
+
+    override fun dispose() {
+        batch.dispose()
+        font.dispose()
+        shapeRenderer.dispose()
+    }
+}
