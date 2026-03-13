@@ -37,6 +37,13 @@ class PhysicsWorld(
     /** Liste des liaisons actives — synchronisée par [JointFactory] et [clear]. */
     val joints: MutableList<Joint> = mutableListOf()
 
+    /**
+     * Liaisons matériau entre segments de poutres.
+     * Gérées séparément de [joints] car leur cycle de vie inclut
+     * la destruction/recréation lors de la plasticité et n'est pas sérialisable directement.
+     */
+    val beamJoints: MutableList<BeamJoint> = mutableListOf()
+
     var gravity: Vector2
         get() = world.gravity
         set(value) { world.gravity = value }
@@ -59,6 +66,8 @@ class PhysicsWorld(
      * Appeler avant de charger une nouvelle scène.
      */
     fun clear() {
+        beamJoints.forEach { world.destroyJoint(it.joint) }
+        beamJoints.clear()
         joints.forEach { world.destroyJoint(it) }
         joints.clear()
         bodies.forEach { world.destroyBody(it) }

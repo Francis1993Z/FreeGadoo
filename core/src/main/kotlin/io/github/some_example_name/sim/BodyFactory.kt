@@ -104,6 +104,54 @@ object BodyFactory {
     }.also { physicsWorld.bodies.add(it) }
 
     /**
+     * Poutre segmentée : crée N corps rectangulaires alignés entre [start] et [end].
+     *
+     * Chaque segment est un `DynamicBody` de dimensions `(segLen × thickness)`, orienté
+     * selon l'angle de la droite [start]→[end]. Les segments sont ensuite reliés par
+     * [JointFactory.weldBeamSegments] avec les propriétés du [material].
+     *
+     * @param start     Point de départ de la poutre (repère monde, en mètres).
+     * @param end       Point d'arrivée de la poutre (repère monde, en mètres).
+     * @param segments  Nombre de segments (≥ 2).
+     * @param thickness Hauteur de la section transversale de la poutre (mètres).
+     * @param material  Matériau déterminant la densité des segments.
+     * @return Liste ordonnée des corps créés, de [start] vers [end].
+     */
+    fun createSegmentedBeam(
+        physicsWorld: PhysicsWorld,
+        start: Vector2,
+        end: Vector2,
+        segments: Int,
+        thickness: Float = 0.15f,
+        material: MaterialProperties = MaterialProperties.Steel
+    ): List<Body> {
+        require(segments >= 2) { "Une poutre doit avoir au moins 2 segments." }
+
+        val dir = Vector2(end).sub(start)
+        val totalLength = dir.len()
+        val segLen = totalLength / segments
+        val angle = dir.angleRad()
+        val step = Vector2(dir).nor().scl(segLen)
+
+        return (0 until segments).map { i ->
+            // Centre du segment i
+            val cx = start.x + step.x * (i + 0.5f)
+            val cy = start.y + step.y * (i + 0.5f)
+            createBox(
+                physicsWorld,
+                segLen, thickness,
+                BodyConfig(
+                    position = Vector2(cx, cy),
+                    angle = angle,
+                    density = material.density,
+                    friction = 0.4f,
+                    restitution = 0.0f
+                )
+            )
+        }
+    }
+
+    /**
      * Triangle isocèle centré sur l'origine locale.
      *
      * @param size Longueur approximative d'un côté en mètres.

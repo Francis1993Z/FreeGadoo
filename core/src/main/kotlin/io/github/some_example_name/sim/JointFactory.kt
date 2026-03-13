@@ -106,4 +106,47 @@ object JointFactory {
         return (physicsWorld.world.createJoint(def) as DistanceJoint)
             .also { physicsWorld.joints.add(it) }
     }
+
+    /**
+     * Soude les segments d'une poutre les uns aux autres avec des [WeldJoint] élastiques.
+     *
+     * Pour chaque paire (i, i+1) de [segments] :
+     * - L'ancre est le point milieu entre les deux centres.
+     * - Les paramètres élastiques viennent du [material].
+     * - `collideConnected = false` empêche les collisions internes entre segments adjacents.
+     *
+     * Les [BeamJoint] créés sont ajoutés dans [PhysicsWorld.beamJoints] et **non** dans
+     * [PhysicsWorld.joints] (cycle de vie distinct — recréation à chaque déformation plastique).
+     *
+     * @return Liste ordonnée des [BeamJoint] créés (N-1 joints pour N segments).
+     */
+    fun weldBeamSegments(
+        physicsWorld: PhysicsWorld,
+        segments: List<Body>,
+        material: MaterialProperties
+    ): List<BeamJoint> {
+        require(segments.size >= 2) { "Il faut au moins 2 segments pour créer des joints." }
+
+        return (0 until segments.size - 1).map { i ->
+            val bodyA = segments[i]
+            val bodyB = segments[i + 1]
+
+            // Ancre = milieu entre les deux centres des segments
+            val anchor = Vector2(bodyA.position).add(bodyB.position).scl(0.5f)
+
+            val def = WeldJointDef().apply {
+                // Ne PAS utiliser initialize() — il recalculerait referenceAngle
+                // en fonction des positions courantes, ce qui est souhaité ici
+                // uniquement à la création initiale. On l'utilise une seule fois.
+                initialize(bodyA, bodyB, anchor)
+                frequencyHz  = material.frequencyHz
+                dampingRatio = material.dampingRatio
+                collideConnected = false
+            }
+
+            val weldJoint = physicsWorld.world.createJoint(def) as WeldJoint
+            BeamJoint(joint = weldJoint, material = material)
+                .also { physicsWorld.beamJoints.add(it) }
+        }
+    }
 }

@@ -14,8 +14,11 @@ import io.github.some_example_name.render.HudRenderer
 import io.github.some_example_name.render.SimulationRenderer
 import io.github.some_example_name.sim.BodyConfig
 import io.github.some_example_name.sim.BodyFactory
+import io.github.some_example_name.sim.JointFactory
+import io.github.some_example_name.sim.MaterialProperties
 import io.github.some_example_name.sim.PhysicsWorld
 import io.github.some_example_name.sim.SimulationState
+import com.badlogic.gdx.physics.box2d.joints.WeldJointDef
 
 /**
  * Écran principal de FreeGadoo.
@@ -156,6 +159,7 @@ class SimulationScreen : KtxScreen {
                 accumulator += delta.coerceAtMost(FIXED_STEP * MAX_ACCUMULATED_STEPS)
                 while (accumulator >= FIXED_STEP) {
                     physicsWorld.step(FIXED_STEP)
+                    checkBeamStress(FIXED_STEP)
                     stepCount++
                     accumulator -= FIXED_STEP
                 }
@@ -167,10 +171,77 @@ class SimulationScreen : KtxScreen {
 
             SimulationState.SteppingOnce -> {
                 physicsWorld.step(FIXED_STEP)
+                checkBeamStress(FIXED_STEP)
                 stepCount++
                 // Retour immédiat en pause après un seul pas.
                 simState = SimulationState.Paused
             }
+        }
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Système de contraintes des poutres (Stress System)
+    // ----------------------------------------------------------------------------------
+
+    /**
+     * Passe post-step : évalue le couple réaction de chaque [BeamJoint] et applique
+     * plasticité ou rupture.
+     *
+     * **Doit être appelée après [PhysicsWorld.step]**, jamais pendant.
+     * Box2D interdit toute modification de la simulation (destroyJoint, createJoint)
+     * depuis un callback interne au step.
+     */
+    private fun checkBeamStress(timeStep: Float) {
+        val toDestroy = mutableListOf<io.github.some_example_name.sim.BeamJoint>()
+
+        for (bj in physicsWorld.beamJoints) {
+            if (bj.markedForDestruction) continue
+
+            val torque = bj.joint.getReactionTorque(1f / timeStep)
+            val absTorque = kotlin.math.abs(torque)
+
+            when {
+                // --- Rupture ---
+                absTorque > bj.material.ultimateStrength -> {
+                    bj.markedForDestruction = true
+                    toDestroy.add(bj)
+                }
+
+                // --- Plasticité : recréer le joint avec un nouvel angle de référence ---
+                absTorque > bj.material.yieldStrength -> {
+                    val overshoot = absTorque - bj.material.yieldStrength
+                    val deltaAngle = kotlin.math.sign(torque) * overshoot * bj.material.plasticRate
+
+                    // Préserver les références AVANT destruction
+                    val bodyA          = bj.joint.bodyA
+                    val bodyB          = bj.joint.bodyB
+                    val localAnchorA   = bj.joint.localAnchorA.cpy()
+                    val localAnchorB   = bj.joint.localAnchorB.cpy()
+                    val newRefAngle    = bj.joint.referenceAngle + deltaAngle
+
+                    physicsWorld.world.destroyJoint(bj.joint)
+
+                    // Recréation SANS initialize() pour imposer notre referenceAngle
+                    val def = WeldJointDef().apply {
+                        this.bodyA = bodyA
+                        this.bodyB = bodyB
+                        this.localAnchorA.set(localAnchorA)
+                        this.localAnchorB.set(localAnchorB)
+                        referenceAngle   = newRefAngle
+                        frequencyHz      = bj.material.frequencyHz
+                        dampingRatio     = bj.material.dampingRatio
+                        collideConnected = false
+                    }
+                    bj.joint = physicsWorld.world.createJoint(def) as com.badlogic.gdx.physics.box2d.joints.WeldJoint
+                    bj.plasticAngle += deltaAngle
+                }
+            }
+        }
+
+        // Suppression en lot des joints rompus (hors itérateur)
+        toDestroy.forEach { bj ->
+            physicsWorld.world.destroyJoint(bj.joint)
+            physicsWorld.beamJoints.remove(bj)
         }
     }
 
@@ -296,24 +367,42 @@ class SimulationScreen : KtxScreen {
 
     private fun setupDemoScene() {
         // Plancher statique quasi-infini : 1000 m de large, 1 m de haut.
-        // Centre à y = -5.5 → surface supérieure à y = -5.0.
         BodyFactory.createBox(
             physicsWorld, 1000f, 1f,
             BodyConfig(position = Vector2(0f, -5.5f), isStatic = true, friction = 0.5f)
         )
 
-        // Objets dynamiques qui tombent sur le plancher
+        // Piliers statiques soutenant la poutre
         BodyFactory.createBox(
-            physicsWorld, 1f, 1f,
-            BodyConfig(position = Vector2(0f, 0f))
+            physicsWorld, 0.3f, 3f,
+            BodyConfig(position = Vector2(-5f, -3.5f), isStatic = true)
         )
+        BodyFactory.createBox(
+            physicsWorld, 0.3f, 3f,
+            BodyConfig(position = Vector2(5f, -3.5f), isStatic = true)
+        )
+
+        // Poutre en acier (8 segments) posée sur les piliers
+        val beamSegments = BodyFactory.createSegmentedBeam(
+            physicsWorld,
+            start     = Vector2(-5f, -2f),
+            end       = Vector2(5f, -2f),
+            segments  = 8,
+            thickness = 0.2f,
+            material  = MaterialProperties.Steel
+        )
+        JointFactory.weldBeamSegments(physicsWorld, beamSegments, MaterialProperties.Steel)
+
+        // Grosse masse lâchée sur la poutre pour tester plasticité / rupture
+        BodyFactory.createBox(
+            physicsWorld, 1.2f, 1.2f,
+            BodyConfig(position = Vector2(0f, 2f), density = 8f)
+        )
+
+        // Objets légers supplémentaires
         BodyFactory.createCircle(
-            physicsWorld, 0.6f,
-            BodyConfig(position = Vector2(2.5f, 2f), restitution = 0.6f)
-        )
-        BodyFactory.createTriangle(
-            physicsWorld, 1.2f,
-            BodyConfig(position = Vector2(-2.5f, 1f))
+            physicsWorld, 0.5f,
+            BodyConfig(position = Vector2(3f, 3f), restitution = 0.4f)
         )
     }
 }
