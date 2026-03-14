@@ -85,6 +85,13 @@ class SimulationScreen : KtxScreen {
     // ---- Rendus ----
     private val renderer = SimulationRenderer(physicsWorld.world, camera)
     private val hud = HudRenderer()
+    private val editorUi = EditorUi(
+        onTogglePause = { togglePause() },
+        onStepOnce    = { stepOnce() },
+        onClear       = { clearScene() },
+        onSpawnBox    = { spawnBox() },
+        stateProvider = { simState }
+    )
 
     // ---- Compteur de temps physique ----
     private var accumulator = 0f
@@ -92,6 +99,7 @@ class SimulationScreen : KtxScreen {
 
     // ---- Sélection courante (telemetry) ----
     var selectedBodyIndex: Int = 0
+    var selectedBeamJoint: io.github.some_example_name.sim.BeamJoint? = null
 
     // ---- Interaction souris (drag & drop physique) ----
     private val mouseHandler = MouseInteractionHandler(
@@ -104,6 +112,9 @@ class SimulationScreen : KtxScreen {
     private var lastMouseX = 0
     private var lastMouseY = 0
     private var isPanning = false
+    private var rightClickStartX = 0
+    private var rightClickStartY = 0
+    private var isRightClickDragging = false
 
 
     /** [InputAdapter] dédié à la molette ; enregistré dans [show]. */
@@ -137,8 +148,11 @@ class SimulationScreen : KtxScreen {
             state = simState,
             stepCount = stepCount,
             camera = camera,
-            selectedBodyIndex = selectedBodyIndex
+            selectedBodyIndex = selectedBodyIndex,
+            selectedBeamJoint = selectedBeamJoint
         )
+        editorUi.act(delta)
+        editorUi.draw()
     }
 
     // ----------------------------------------------------------------------------------
@@ -240,6 +254,10 @@ class SimulationScreen : KtxScreen {
 
         // Suppression en lot des joints rompus (hors itérateur)
         toDestroy.forEach { bj ->
+            // Désélectionner si le joint détruit était sélectionné
+            if (selectedBeamJoint == bj) {
+                selectedBeamJoint = null
+            }
             physicsWorld.world.destroyJoint(bj.joint)
             physicsWorld.beamJoints.remove(bj)
         }
@@ -284,12 +302,29 @@ class SimulationScreen : KtxScreen {
         physicsWorld.gravity = Vector2(gx, gy)
     }
 
+    /** Supprime tous les corps et joints du monde (hors groundBody). */
+    fun clearScene() {
+        selectedBeamJoint = null
+        selectedBodyIndex = 0
+        physicsWorld.clear()
+    }
+
+    /** Instancie une boîte dynamique 1×1 au centre de la vue courante. */
+    fun spawnBox() {
+        val center = Vector2(camera.position.x, camera.position.y)
+        BodyFactory.createBox(
+            physicsWorld, 1f, 1f,
+            BodyConfig(position = center, density = 1f)
+        )
+    }
+
     // ----------------------------------------------------------------------------------
     // Contrôle de la caméra (pan + zoom)
     // ----------------------------------------------------------------------------------
 
     /**
      * Pan  : maintenir le **clic droit** ou le **bouton central** et glisser.
+     * Sélection joint : **clic droit simple** (sans drag).
      * Zoom : **molette** (géré via [scrollAdapter]).
      * Reset: **double-clic droit** recentre la caméra à l'origine.
      */
@@ -297,26 +332,79 @@ class SimulationScreen : KtxScreen {
         val mx = Gdx.input.x
         val my = Gdx.input.y
 
-        val panning = Gdx.input.isButtonPressed(Input.Buttons.RIGHT) ||
-                      Gdx.input.isButtonPressed(Input.Buttons.MIDDLE)
+        val rightPressed = Gdx.input.isButtonPressed(Input.Buttons.RIGHT)
+        val middlePressed = Gdx.input.isButtonPressed(Input.Buttons.MIDDLE)
+        val panning = rightPressed || middlePressed
+
+        // Détection du début du clic droit
+        if (rightPressed && !isPanning) {
+            rightClickStartX = mx
+            rightClickStartY = my
+            isRightClickDragging = false
+        }
 
         if (panning) {
             if (isPanning) {
                 // Conversion du delta écran → delta monde
                 val dx = (mx - lastMouseX).toFloat()
                 val dy = (my - lastMouseY).toFloat()
-                // Écran Y croît vers le bas, monde Y vers le haut → inverser dy
-                val worldPerPixelX = camera.zoom * camera.viewportWidth  / Gdx.graphics.width
-                val worldPerPixelY = camera.zoom * camera.viewportHeight / Gdx.graphics.height
-                camera.translate(-dx * worldPerPixelX, dy * worldPerPixelY)
+                
+                // Détection du drag (seuil de 5 pixels)
+                if (rightPressed) {
+                    val totalDx = kotlin.math.abs(mx - rightClickStartX)
+                    val totalDy = kotlin.math.abs(my - rightClickStartY)
+                    if (totalDx > 5 || totalDy > 5) {
+                        isRightClickDragging = true
+                    }
+                }
+                
+                // Pan caméra (toujours pour bouton central, seulement si drag pour clic droit)
+                if (middlePressed || isRightClickDragging) {
+                    // Écran Y croît vers le bas, monde Y vers le haut → inverser dy
+                    val worldPerPixelX = camera.zoom * camera.viewportWidth  / Gdx.graphics.width
+                    val worldPerPixelY = camera.zoom * camera.viewportHeight / Gdx.graphics.height
+                    camera.translate(-dx * worldPerPixelX, dy * worldPerPixelY)
+                }
             }
             isPanning = true
         } else {
+            // Relâchement du clic droit : sélection de joint si pas de drag
+            if (isPanning && !isRightClickDragging && !middlePressed) {
+                selectBeamJointAtMouse(mx, my)
+            }
             isPanning = false
+            isRightClickDragging = false
         }
 
         lastMouseX = mx
         lastMouseY = my
+    }
+
+    /**
+     * Sélectionne le BeamJoint le plus proche de la position de la souris.
+     * Utilise un rayon maximal de 0.5 mètre pour la sélection.
+     */
+    private fun selectBeamJointAtMouse(screenX: Int, screenY: Int) {
+        // Conversion coordonnées écran → monde
+        val worldPos3 = camera.unproject(com.badlogic.gdx.math.Vector3(screenX.toFloat(), screenY.toFloat(), 0f))
+        val worldPos = Vector2(worldPos3.x, worldPos3.y)
+        
+        var closestJoint: io.github.some_example_name.sim.BeamJoint? = null
+        var minDistSq = 0.5f * 0.5f  // Rayon maximal au carré (0.5m)
+        
+        for (bj in physicsWorld.beamJoints) {
+            if (bj.markedForDestruction) continue
+            
+            val anchorA = bj.joint.anchorA
+            val distSq = worldPos.dst2(anchorA)
+            
+            if (distSq < minDistSq) {
+                minDistSq = distSq
+                closestJoint = bj
+            }
+        }
+        
+        selectedBeamJoint = closestJoint
     }
 
     // ----------------------------------------------------------------------------------
@@ -324,6 +412,7 @@ class SimulationScreen : KtxScreen {
     // ----------------------------------------------------------------------------------
 
     private fun handleInput() {
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) Gdx.app.exit()
         if (Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) togglePause()
         if (Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)) stepOnce()
 
@@ -343,19 +432,24 @@ class SimulationScreen : KtxScreen {
     // ----------------------------------------------------------------------------------
 
     override fun show() {
-        // mouseHandler en premier : consomme les clics gauche sur les objets.
-        // scrollAdapter en second : gère la molette.
+        // Le Stage VisUI intercepte les clics sur les boutons en priorité.
+        // mouseHandler en second : consomme les clics gauche sur les objets physiques.
+        // scrollAdapter en dernier : gère la molette pour le zoom.
         // Le pan caméra (clic droit) reste géré par polling dans handleCameraInput().
-        Gdx.input.inputProcessor = InputMultiplexer(mouseHandler, scrollAdapter)
+        Gdx.input.inputProcessor = InputMultiplexer(editorUi.stage, mouseHandler, scrollAdapter)
     }
 
     override fun hide() {
         Gdx.input.inputProcessor = null
     }
 
-    override fun resize(width: Int, height: Int) = viewport.update(width, height, true)
+    override fun resize(width: Int, height: Int) {
+        viewport.update(width, height, true)
+        editorUi.resize(width, height)
+    }
 
     override fun dispose() {
+        editorUi.dispose()
         renderer.disposeSafely()
         physicsWorld.disposeSafely()
         hud.disposeSafely()

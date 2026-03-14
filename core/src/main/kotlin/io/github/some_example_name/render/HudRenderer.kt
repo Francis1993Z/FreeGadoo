@@ -72,9 +72,11 @@ class HudRenderer : Disposable {
         state: SimulationState,
         stepCount: Long,
         camera: OrthographicCamera,
-        selectedBodyIndex: Int = 0
+        selectedBodyIndex: Int = 0,
+        selectedBeamJoint: io.github.some_example_name.sim.BeamJoint? = null
     ) {
         renderVectors(physicsWorld, camera)
+        renderBeamJointAnalysis(selectedBeamJoint, camera)
         renderOverlay(physicsWorld, state, stepCount, selectedBodyIndex)
     }
 
@@ -120,6 +122,65 @@ class HudRenderer : Disposable {
         val base = Vector2(to).sub(dir)
         sr.line(to, Vector2(base).add(perp))
         sr.line(to, Vector2(base).sub(perp))
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Analyseur RDM (Résistance des Matériaux)
+    // ----------------------------------------------------------------------------------
+
+    /**
+     * Affiche les efforts internes (M, N, V) du joint sélectionné avec marqueur visuel.
+     * 
+     * Calculs selon la RDM :
+     * - M (Moment fléchissant) : getReactionTorque()
+     * - N (Effort Normal) : Fx·cos(θ) + Fy·sin(θ)
+     * - V (Effort Tranchant) : -Fx·sin(θ) + Fy·cos(θ)
+     */
+    private fun renderBeamJointAnalysis(
+        selectedJoint: io.github.some_example_name.sim.BeamJoint?,
+        camera: OrthographicCamera
+    ) {
+        if (selectedJoint == null || selectedJoint.markedForDestruction) return
+
+        val joint = selectedJoint.joint
+        val anchorA = joint.anchorA
+        
+        // --- Marqueur visuel (cercle jaune dans l'espace monde) ---
+        shapeRenderer.projectionMatrix = camera.combined
+        shapeRenderer.use(ShapeRenderer.ShapeType.Line) {
+            shapeRenderer.color = Color.YELLOW
+            shapeRenderer.circle(anchorA.x, anchorA.y, 0.15f, 24)
+        }
+
+        // --- Calcul des efforts ---
+        val timeStep = 1f / 60f
+        val M = joint.getReactionTorque(1f / timeStep)
+        
+        val reactionForce = joint.getReactionForce(1f / timeStep)
+        val Fx = reactionForce.x
+        val Fy = reactionForce.y
+        
+        // Angle du segment (bodyA)
+        val theta = joint.bodyA.angle
+        val cosTheta = kotlin.math.cos(theta)
+        val sinTheta = kotlin.math.sin(theta)
+        
+        // Projection sur les axes locaux de la poutre
+        val N = Fx * cosTheta + Fy * sinTheta  // Effort normal (compression/traction)
+        val V = -Fx * sinTheta + Fy * cosTheta // Effort tranchant (cisaillement)
+
+        // --- Affichage texte flottant (coordonnées écran) ---
+        val screenPos = camera.project(com.badlogic.gdx.math.Vector3(anchorA.x, anchorA.y, 0f))
+        
+        batch.use {
+            font.color = Color.YELLOW
+            val textX = screenPos.x + 10f
+            val textY = screenPos.y + 30f
+            
+            font.draw(it, "M: ${M.fmt()} N·m", textX, textY)
+            font.draw(it, "N: ${N.fmt()} N", textX, textY - 18f)
+            font.draw(it, "V: ${V.fmt()} N", textX, textY - 36f)
+        }
     }
 
     // ----------------------------------------------------------------------------------
