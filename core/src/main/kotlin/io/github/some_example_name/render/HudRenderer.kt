@@ -4,6 +4,7 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.OrthographicCamera
 import com.badlogic.gdx.graphics.g2d.BitmapFont
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.Vector2
@@ -36,7 +37,20 @@ import ktx.graphics.use
 class HudRenderer : Disposable {
 
     private val batch = SpriteBatch()
-    private val font = BitmapFont()
+    private val font: BitmapFont = run {
+        val generator = FreeTypeFontGenerator(Gdx.files.internal("Noto_Sans/static/NotoSans-Regular.ttf"))
+        val param = FreeTypeFontGenerator.FreeTypeFontParameter().apply {
+            size = 15
+            characters = FreeTypeFontGenerator.DEFAULT_CHARS +
+                "ωθΩΘαβγδεζηικλμνξπρστυφχψ" +
+                "°²³¹½¼¾"                   +
+                "──│┌┐└┘├┤┬┴┼"             +
+                "▶◀■□●○"
+        }
+        val f = generator.generateFont(param)
+        generator.dispose()
+        f
+    }
     private val shapeRenderer = ShapeRenderer()
     private val sb = StringBuilder(512)
 
@@ -124,8 +138,8 @@ class HudRenderer : Disposable {
             // --- État global ---
             val stateLabel = when (state) {
                 SimulationState.Running      -> "▶ RUNNING"
-                SimulationState.Paused       -> "⏸ PAUSED  [SPACE] toggle  [→] step"
-                SimulationState.SteppingOnce -> "⏭ STEPPING..."
+                SimulationState.Paused       -> "‖ PAUSED  [SPACE] toggle  [→] step"
+                SimulationState.SteppingOnce -> "[>] STEPPING..."
             }
             sb.appendLine(stateLabel)
             sb.append("Step #").appendLine(stepCount)
