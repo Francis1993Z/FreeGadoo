@@ -202,14 +202,14 @@ class SimulationScreen : KtxScreen {
 
             when {
                 // --- Rupture ---
-                absTorque > bj.material.ultimateStrength -> {
+                absTorque > bj.ultimateTorque -> {
                     bj.markedForDestruction = true
                     toDestroy.add(bj)
                 }
 
                 // --- Plasticité : recréer le joint avec un nouvel angle de référence ---
-                absTorque > bj.material.yieldStrength -> {
-                    val overshoot = absTorque - bj.material.yieldStrength
+                absTorque > bj.yieldTorque -> {
+                    val overshoot = absTorque - bj.yieldTorque
                     val deltaAngle = kotlin.math.sign(torque) * overshoot * bj.material.plasticRate
 
                     // Préserver les références AVANT destruction
@@ -383,20 +383,22 @@ class SimulationScreen : KtxScreen {
         )
 
         // Poutre en acier (8 segments) posée sur les piliers
-        val beamSegments = BodyFactory.createSegmentedBeam(
+        val beamMaterial  = MaterialProperties.Steel
+        val beamThickness = 0.2f
+        val beamSegments  = BodyFactory.createSegmentedBeam(
             physicsWorld,
             start     = Vector2(-5f, -2f),
             end       = Vector2(5f, -2f),
             segments  = 8,
-            thickness = 0.2f,
-            material  = MaterialProperties.Steel
+            thickness = beamThickness,
+            material  = beamMaterial
         )
-        JointFactory.weldBeamSegments(physicsWorld, beamSegments, MaterialProperties.Steel)
+        JointFactory.weldBeamSegments(physicsWorld, beamSegments, beamMaterial, beamThickness)
 
         // Grosse masse lâchée sur la poutre pour tester plasticité / rupture
         BodyFactory.createBox(
             physicsWorld, 1.2f, 1.2f,
-            BodyConfig(position = Vector2(0f, 2f), density = 8f)
+            BodyConfig(position = Vector2(0f, 2f), density = 50f)
         )
 
         // Objets légers supplémentaires

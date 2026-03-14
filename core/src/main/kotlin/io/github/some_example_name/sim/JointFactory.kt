@@ -118,14 +118,34 @@ object JointFactory {
      * Les [BeamJoint] créés sont ajoutés dans [PhysicsWorld.beamJoints] et **non** dans
      * [PhysicsWorld.joints] (cycle de vie distinct — recréation à chaque déformation plastique).
      *
+     * **Calcul des torques selon Euler-Bernoulli :**
+     * Le couple limite est calculé à partir de la contrainte du matériau et de la géométrie :
+     * - I = (b × h³) / 12  (moment quadratique)
+     * - y = h / 2          (distance à la fibre neutre)
+     * - T = (σ × 10⁶ × I) / y
+     *
+     * @param thickness Épaisseur de la poutre en mètres (hauteur h de la section).
      * @return Liste ordonnée des [BeamJoint] créés (N-1 joints pour N segments).
      */
     fun weldBeamSegments(
         physicsWorld: PhysicsWorld,
         segments: List<Body>,
-        material: MaterialProperties
+        material: MaterialProperties,
+        thickness: Float
     ): List<BeamJoint> {
         require(segments.size >= 2) { "Il faut au moins 2 segments pour créer des joints." }
+
+        // CALCUL PHYSIQUE (Formule de flexion d'Euler-Bernoulli)
+        // Profondeur effective : aligne l'échelle 3D (MPa) avec l'échelle 2D (Box2D).
+        // density (kg/m²) = realDensityKgM3 (kg/m³) × depth (m)  →  depth = density / realDensityKgM3
+        val b = material.density / material.realDensityKgM3
+        val h = thickness
+        val I = (b * Math.pow(h.toDouble(), 3.0)).toFloat() / 12f
+        val y = h / 2f
+
+        // Conversion MPa -> Pa (* 1_000_000)
+        val yieldTorque = ((material.yieldStressMPa * 1_000_000f) * I) / y
+        val ultimateTorque = ((material.ultimateStressMPa * 1_000_000f) * I) / y
 
         return (0 until segments.size - 1).map { i ->
             val bodyA = segments[i]
@@ -145,8 +165,12 @@ object JointFactory {
             }
 
             val weldJoint = physicsWorld.world.createJoint(def) as WeldJoint
-            BeamJoint(joint = weldJoint, material = material)
-                .also { physicsWorld.beamJoints.add(it) }
+            BeamJoint(
+                joint = weldJoint,
+                material = material,
+                yieldTorque = yieldTorque,
+                ultimateTorque = ultimateTorque
+            ).also { physicsWorld.beamJoints.add(it) }
         }
     }
 }

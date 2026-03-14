@@ -12,12 +12,16 @@ import com.badlogic.gdx.physics.box2d.joints.WeldJoint
  *
  * @param joint                 Joint Box2D actif entre deux segments adjacents.
  * @param material              Propriétés du matériau (seuils, fréquence, etc.).
+ * @param yieldTorque           Couple limite élastique (N·m) pré-calculé selon Euler-Bernoulli.
+ * @param ultimateTorque        Couple limite de rupture (N·m) pré-calculé selon Euler-Bernoulli.
  * @param plasticAngle          Déformation angulaire permanente accumulée (radians).
  * @param markedForDestruction  `true` si le joint doit être détruit à la fin du pas en cours.
  */
 data class BeamJoint(
     var joint: WeldJoint,
     val material: MaterialProperties,
+    val yieldTorque: Float,
+    val ultimateTorque: Float,
     var plasticAngle: Float = 0f,
     var markedForDestruction: Boolean = false
 )
