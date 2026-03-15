@@ -138,7 +138,8 @@ object JointFactory {
         // CALCUL PHYSIQUE (Formule de flexion d'Euler-Bernoulli)
         // Profondeur effective : aligne l'échelle 3D (MPa) avec l'échelle 2D (Box2D).
         // density (kg/m²) = realDensityKgM3 (kg/m³) × depth (m)  →  depth = density / realDensityKgM3
-        val b = material.density / material.realDensityKgM3
+       // val b = material.density / material.realDensityKgM3
+        val b = 1.0f
         val h = thickness
         val I = (b * Math.pow(h.toDouble(), 3.0)).toFloat() / 12f
         val y = h / 2f

@@ -82,15 +82,21 @@ class SimulationScreen : KtxScreen {
     private val camera = OrthographicCamera()
     private val viewport = ExtendViewport(VIEWPORT_WIDTH, VIEWPORT_HEIGHT, camera)
 
+    // ---- Mode d'outil courant ----
+    var currentTool: ToolMode = ToolMode.DRAG_BODY
+        private set
+
     // ---- Rendus ----
     private val renderer = SimulationRenderer(physicsWorld.world, camera)
     private val hud = HudRenderer()
     private val editorUi = EditorUi(
-        onTogglePause = { togglePause() },
-        onStepOnce    = { stepOnce() },
-        onClear       = { clearScene() },
-        onSpawnBox    = { spawnBox() },
-        stateProvider = { simState }
+        onTogglePause     = { togglePause() },
+        onStepOnce        = { stepOnce() },
+        onClear           = { clearScene() },
+        onSpawnBox        = { spawnBox() },
+        stateProvider     = { simState },
+        onToolModeChanged = { setToolMode(it) },
+        toolModeProvider  = { currentTool }
     )
 
     // ---- Compteur de temps physique ----
@@ -106,7 +112,9 @@ class SimulationScreen : KtxScreen {
         world = physicsWorld.world,
         groundBody = physicsWorld.groundBody,
         camera = camera
-    )
+    ).apply {
+        onBeamDrawn = { start, end -> showBeamPropertiesDialog(start, end) }
+    }
 
     // ---- Contrôle caméra ----
     private var lastMouseX = 0
@@ -143,6 +151,12 @@ class SimulationScreen : KtxScreen {
         advancePhysics(delta)
         camera.update()
         renderer.render()
+
+        // Prévisualisation de la poutre en cours de tracé
+        if (mouseHandler.isDrawingBeam) {
+            renderer.renderBeamPreview(mouseHandler.beamStartPoint, mouseHandler.beamEndPoint)
+        }
+
         hud.render(
             physicsWorld = physicsWorld,
             state = simState,
@@ -309,6 +323,12 @@ class SimulationScreen : KtxScreen {
         physicsWorld.clear()
     }
 
+    /** Change le mode d'outil et synchronise le MouseInteractionHandler. */
+    fun setToolMode(mode: ToolMode) {
+        currentTool = mode
+        mouseHandler.toolMode = mode
+    }
+
     /** Instancie une boîte dynamique 1×1 au centre de la vue courante. */
     fun spawnBox() {
         val center = Vector2(camera.position.x, camera.position.y)
@@ -316,6 +336,36 @@ class SimulationScreen : KtxScreen {
             physicsWorld, 1f, 1f,
             BodyConfig(position = center, density = 1f)
         )
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Création de poutre interactive
+    // ----------------------------------------------------------------------------------
+
+    /**
+     * Ouvre un [BeamPropertiesDialog] sur le Stage VisUI pour configurer
+     * la poutre avant création.
+     */
+    private fun showBeamPropertiesDialog(start: Vector2, end: Vector2) {
+        BeamPropertiesDialog(start, end) { material, thickness, segments ->
+            createBeam(start, end, material, thickness, segments)
+        }.showOn(editorUi.stage)
+    }
+
+    /**
+     * Crée une poutre segmentée dans le monde physique avec les paramètres donnés.
+     */
+    private fun createBeam(
+        start: Vector2,
+        end: Vector2,
+        material: MaterialProperties,
+        thickness: Float,
+        segments: Int
+    ) {
+        val bodies = BodyFactory.createSegmentedBeam(
+            physicsWorld, start, end, segments, thickness, material
+        )
+        JointFactory.weldBeamSegments(physicsWorld, bodies, material, thickness)
     }
 
     // ----------------------------------------------------------------------------------
@@ -415,6 +465,11 @@ class SimulationScreen : KtxScreen {
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) Gdx.app.exit()
         if (Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) togglePause()
         if (Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)) stepOnce()
+
+        // Raccourci clavier : touche B pour basculer le mode poutre
+        if (Gdx.input.isKeyJustPressed(Input.Keys.B)) {
+            setToolMode(if (currentTool == ToolMode.DRAW_BEAM) ToolMode.DRAG_BODY else ToolMode.DRAW_BEAM)
+        }
 
         // Gravité dynamique
         if (Gdx.input.isKeyPressed(Input.Keys.UP))

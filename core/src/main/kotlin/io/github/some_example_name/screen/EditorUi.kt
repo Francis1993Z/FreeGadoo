@@ -28,12 +28,15 @@ class EditorUi(
     private val onStepOnce: () -> Unit,
     private val onClear: () -> Unit,
     private val onSpawnBox: () -> Unit,
-    private val stateProvider: () -> SimulationState
+    private val stateProvider: () -> SimulationState,
+    private val onToolModeChanged: (ToolMode) -> Unit = {},
+    private val toolModeProvider: () -> ToolMode = { ToolMode.DRAG_BODY }
 ) : Disposable {
 
     val stage: Stage
 
     private val playPauseButton: VisTextButton
+    private val beamToolButton: VisTextButton
 
     init {
         if (!VisUI.isLoaded()) {
@@ -82,6 +85,20 @@ class EditorUi(
                         onSpawnBox()
                     }
                 })
+                add(btn).padRight(4f)
+            }
+
+            // Séparateur visuel
+            add().width(16f)
+
+            beamToolButton = VisTextButton("📐 Dessiner Poutre").also { btn ->
+                btn.addListener(object : com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
+                    override fun clicked(event: com.badlogic.gdx.scenes.scene2d.InputEvent?, x: Float, y: Float) {
+                        val newMode = if (toolModeProvider() == ToolMode.DRAW_BEAM)
+                            ToolMode.DRAG_BODY else ToolMode.DRAW_BEAM
+                        onToolModeChanged(newMode)
+                    }
+                })
                 add(btn).padRight(8f)
             }
         }
@@ -104,6 +121,10 @@ class EditorUi(
             SimulationState.SteppingOnce -> "⏸ Pause"
         }
         playPauseButton.setText(label)
+
+        val beamLabel = if (toolModeProvider() == ToolMode.DRAW_BEAM)
+            "✏ [Poutre ON]" else "📐 Dessiner Poutre"
+        beamToolButton.setText(beamLabel)
     }
 
     fun act(delta: Float) {

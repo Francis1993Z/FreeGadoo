@@ -2,6 +2,7 @@ package io.github.some_example_name.screen
 
 import com.badlogic.gdx.Input
 import com.badlogic.gdx.graphics.OrthographicCamera
+import com.badlogic.gdx.math.Vector2
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.physics.box2d.Body
 import com.badlogic.gdx.physics.box2d.BodyDef
@@ -16,9 +17,17 @@ import ktx.app.KtxInputAdapter
  * Gère l'interaction souris avec les corps physiques Box2D via un [MouseJoint].
  *
  * ## Protocole
+ * Le comportement dépend du [toolMode] courant :
+ *
+ * ### [ToolMode.DRAG_BODY] (défaut)
  * - **Clic gauche sur un DynamicBody** → crée un [MouseJoint] entre [groundBody] et le corps.
  * - **Glisser** → met à jour la cible du joint (le corps "suit" le curseur).
  * - **Relâcher** → détruit le joint, le corps conserve sa vélocité (effet "lancer").
+ *
+ * ### [ToolMode.DRAW_BEAM]
+ * - **Clic gauche** → enregistre le point de départ [beamStartPoint].
+ * - **Glisser** → met à jour le point d'arrivée temporaire [beamEndPoint] (prévisualisation).
+ * - **Relâcher** → déclenche le callback [onBeamDrawn] avec les deux vecteurs.
  *
  * ## Multitouch
  * Seul le premier pointeur (`pointer == 0`) est géré.
@@ -34,6 +43,10 @@ class MouseInteractionHandler(
     private val camera: OrthographicCamera
 ) : KtxInputAdapter {
 
+    // ---- Mode d'outil ----
+    var toolMode: ToolMode = ToolMode.DRAG_BODY
+
+    // ---- État DRAG_BODY ----
     private var mouseJoint: MouseJoint? = null
 
     /** Vecteur temporaire réutilisé pour la projection (évite les allocations). */
@@ -44,6 +57,20 @@ class MouseInteractionHandler(
 
     /** Rayon de la zone de recherche autour du clic (en mètres Box2D). */
     private val queryRadius = 0.1f
+
+    // ---- État DRAW_BEAM ----
+    /** Point de départ du tracé de poutre (coordonnées monde). */
+    val beamStartPoint = Vector2()
+
+    /** Point d'arrivée courant du tracé (coordonnées monde). */
+    val beamEndPoint = Vector2()
+
+    /** Indique qu'un tracé de poutre est en cours (entre touchDown et touchUp). */
+    var isDrawingBeam = false
+        private set
+
+    /** Callback déclenché au relâchement du clic en mode DRAW_BEAM. */
+    var onBeamDrawn: ((start: Vector2, end: Vector2) -> Unit)? = null
 
     // ----------------------------------------------------------------------------------
     // Callback QueryAABB — appelé pour chaque fixture dans la bounding box
@@ -70,6 +97,36 @@ class MouseInteractionHandler(
 
     override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
         if (pointer != 0 || button != Input.Buttons.LEFT) return false
+
+        return when (toolMode) {
+            ToolMode.DRAG_BODY -> touchDownDragBody(screenX, screenY)
+            ToolMode.DRAW_BEAM -> touchDownDrawBeam(screenX, screenY)
+        }
+    }
+
+    override fun touchDragged(screenX: Int, screenY: Int, pointer: Int): Boolean {
+        if (pointer != 0) return false
+
+        return when (toolMode) {
+            ToolMode.DRAG_BODY -> touchDraggedDragBody(screenX, screenY)
+            ToolMode.DRAW_BEAM -> touchDraggedDrawBeam(screenX, screenY)
+        }
+    }
+
+    override fun touchUp(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
+        if (pointer != 0 || button != Input.Buttons.LEFT) return false
+
+        return when (toolMode) {
+            ToolMode.DRAG_BODY -> touchUpDragBody()
+            ToolMode.DRAW_BEAM -> touchUpDrawBeam()
+        }
+    }
+
+    // ----------------------------------------------------------------------------------
+    // DRAG_BODY — comportement original (MouseJoint)
+    // ----------------------------------------------------------------------------------
+
+    private fun touchDownDragBody(screenX: Int, screenY: Int): Boolean {
         if (mouseJoint != null) return false  // Un joint est déjà actif
 
         // Projection écran → monde
@@ -104,12 +161,11 @@ class MouseInteractionHandler(
             collideConnected = true
         }
         mouseJoint = world.createJoint(def) as MouseJoint
-        return true  // Événement consommé (le pan caméra ne sera pas déclenché)
+        return true
     }
 
-    override fun touchDragged(screenX: Int, screenY: Int, pointer: Int): Boolean {
+    private fun touchDraggedDragBody(screenX: Int, screenY: Int): Boolean {
         val joint = mouseJoint ?: return false
-        if (pointer != 0) return false
 
         tmpVec.set(screenX.toFloat(), screenY.toFloat(), 0f)
         camera.unproject(tmpVec)
@@ -117,13 +173,47 @@ class MouseInteractionHandler(
         return true
     }
 
-    override fun touchUp(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
-        if (pointer != 0 || button != Input.Buttons.LEFT) return false
+    private fun touchUpDragBody(): Boolean {
         val joint = mouseJoint ?: return false
 
         world.destroyJoint(joint)
         mouseJoint = null
         hitFixture = null
+        return true
+    }
+
+    // ----------------------------------------------------------------------------------
+    // DRAW_BEAM — tracé de poutre par clic & glisse
+    // ----------------------------------------------------------------------------------
+
+    private fun touchDownDrawBeam(screenX: Int, screenY: Int): Boolean {
+        tmpVec.set(screenX.toFloat(), screenY.toFloat(), 0f)
+        camera.unproject(tmpVec)
+
+        beamStartPoint.set(tmpVec.x, tmpVec.y)
+        beamEndPoint.set(tmpVec.x, tmpVec.y)
+        isDrawingBeam = true
+        return true
+    }
+
+    private fun touchDraggedDrawBeam(screenX: Int, screenY: Int): Boolean {
+        if (!isDrawingBeam) return false
+
+        tmpVec.set(screenX.toFloat(), screenY.toFloat(), 0f)
+        camera.unproject(tmpVec)
+        beamEndPoint.set(tmpVec.x, tmpVec.y)
+        return true
+    }
+
+    private fun touchUpDrawBeam(): Boolean {
+        if (!isDrawingBeam) return false
+
+        isDrawingBeam = false
+
+        // Ignorer les tracés de longueur nulle
+        if (beamStartPoint.dst2(beamEndPoint) < 0.01f) return true
+
+        onBeamDrawn?.invoke(beamStartPoint.cpy(), beamEndPoint.cpy())
         return true
     }
 }
