@@ -7,6 +7,8 @@ import com.badlogic.gdx.InputMultiplexer
 import com.badlogic.gdx.graphics.OrthographicCamera
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Vector2
+import com.badlogic.gdx.physics.box2d.Body
+import com.badlogic.gdx.physics.box2d.QueryCallback
 import com.badlogic.gdx.utils.viewport.ExtendViewport
 import ktx.app.KtxScreen
 import ktx.assets.disposeSafely
@@ -343,29 +345,101 @@ class SimulationScreen : KtxScreen {
     // ----------------------------------------------------------------------------------
 
     /**
+     * Détecte le premier corps (hors groundBody) présent au point [worldPos]
+     * via un QueryAABB dans un petit rayon.
+     */
+    private fun findBodyAt(worldPos: Vector2): Body? {
+        val radius = 0.15f
+        var found: Body? = null
+        physicsWorld.world.QueryAABB(
+            { fixture ->
+                if (fixture.body != physicsWorld.groundBody) {
+                    if (fixture.testPoint(worldPos.x, worldPos.y)) {
+                        found = fixture.body
+                        return@QueryAABB false // stop
+                    }
+                }
+                true // continue
+            },
+            worldPos.x - radius, worldPos.y - radius,
+            worldPos.x + radius, worldPos.y + radius
+        )
+        return found
+    }
+
+    /**
      * Ouvre un [BeamPropertiesDialog] sur le Stage VisUI pour configurer
-     * la poutre avant création.
+     * la poutre avant création. Détecte les murs aux extrémités via QueryAABB.
      */
     private fun showBeamPropertiesDialog(start: Vector2, end: Vector2) {
-        BeamPropertiesDialog(start, end) { material, thickness, segments ->
-            createBeam(start, end, material, thickness, segments)
+        val wallAtA = findBodyAt(start)
+        val wallAtB = findBodyAt(end)
+
+        BeamPropertiesDialog(start, end, wallAtA, wallAtB) { params ->
+            createBeam(start, end, params)
         }.showOn(editorUi.stage)
     }
 
     /**
-     * Crée une poutre segmentée dans le monde physique avec les paramètres donnés.
+     * Crée une poutre dans le monde physique selon les [params] choisis par l'utilisateur.
+     *
+     * - [BeamAnchorMode.FREE]     : poutre dynamique segmentée (comportement par défaut).
+     * - [BeamAnchorMode.STATIC]   : rectangle statique unique.
+     * - [BeamAnchorMode.ANCHORED] : poutre dynamique segmentée + WeldJoint aux extrémités.
      */
-    private fun createBeam(
-        start: Vector2,
-        end: Vector2,
-        material: MaterialProperties,
-        thickness: Float,
-        segments: Int
-    ) {
-        val bodies = BodyFactory.createSegmentedBeam(
-            physicsWorld, start, end, segments, thickness, material
-        )
-        JointFactory.weldBeamSegments(physicsWorld, bodies, material, thickness)
+    private fun createBeam(start: Vector2, end: Vector2, params: BeamCreationParams) {
+        when (params.mode) {
+            BeamAnchorMode.FREE -> {
+                val bodies = BodyFactory.createSegmentedBeam(
+                    physicsWorld, start, end, params.segments, params.thickness, params.material
+                )
+                JointFactory.weldBeamSegments(physicsWorld, bodies, params.material, params.thickness)
+            }
+
+            BeamAnchorMode.STATIC -> {
+                val dir = Vector2(end).sub(start)
+                val length = dir.len()
+                val angle = dir.angleRad()
+                val center = Vector2(start).add(end).scl(0.5f)
+                BodyFactory.createBox(
+                    physicsWorld, length, params.thickness,
+                    BodyConfig(
+                        position = center,
+                        angle = angle,
+                        isStatic = true,
+                        friction = 0.5f
+                    )
+                )
+            }
+
+            BeamAnchorMode.ANCHORED -> {
+                val bodies = BodyFactory.createSegmentedBeam(
+                    physicsWorld, start, end, params.segments, params.thickness, params.material
+                )
+                JointFactory.weldBeamSegments(physicsWorld, bodies, params.material, params.thickness)
+
+                // Ancrage extrémité A
+                anchorEndpoint(params.anchorA, bodies.first(), start, params.wallBodyA)
+                // Ancrage extrémité B
+                anchorEndpoint(params.anchorB, bodies.last(), end, params.wallBodyB)
+            }
+        }
+    }
+
+    /**
+     * Soude un segment de poutre à un corps d'ancrage selon le choix utilisateur.
+     */
+    private fun anchorEndpoint(anchor: EndpointAnchor, segment: Body, point: Vector2, wallBody: Body?) {
+        when (anchor) {
+            EndpointAnchor.NONE -> { /* libre, rien à faire */ }
+            EndpointAnchor.GROUND -> {
+                JointFactory.createWeld(physicsWorld, physicsWorld.groundBody, segment, point)
+            }
+            EndpointAnchor.WALL -> {
+                val target = wallBody ?: return
+                JointFactory.createWeld(physicsWorld, target, segment, point)
+            }
+        }
     }
 
     // ----------------------------------------------------------------------------------
