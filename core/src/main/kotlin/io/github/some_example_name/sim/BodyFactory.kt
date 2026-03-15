@@ -29,7 +29,8 @@ data class BodyConfig(
     val restitution: Float = 0.1f,
     val isStatic: Boolean = false,
     val linearDamping: Float = 0f,
-    val angularDamping: Float = 0f
+    val angularDamping: Float = 0f,
+    val groupIndex: Short = 0
 )
 
 /**
@@ -39,6 +40,20 @@ data class BodyConfig(
  * pour la sérialisation et le système de liaisons.
  */
 object BodyFactory {
+
+    /**
+     * Compteur de groupIndex négatifs pour le filtrage par entité.
+     * Chaque grille créée reçoit un groupIndex unique ; les fixtures
+     * partageant un même groupIndex négatif ne se percutent jamais entre elles.
+     */
+    private var nextEntityGroupIndex: Short = -1
+
+    /** Génère le prochain groupIndex négatif unique. */
+    private fun allocateGroupIndex(): Short {
+        val id = nextEntityGroupIndex
+        nextEntityGroupIndex--
+        return id
+    }
 
     /** Rectangle (ou carré si width == height). */
     fun createBox(
@@ -56,6 +71,7 @@ object BodyFactory {
             density = config.density
             friction = config.friction
             restitution = config.restitution
+            filter.groupIndex = config.groupIndex
         }
         userData = UUID.randomUUID().toString()
     }.also { physicsWorld.bodies.add(it) }
@@ -75,6 +91,7 @@ object BodyFactory {
             density = config.density
             friction = config.friction
             restitution = config.restitution
+            filter.groupIndex = config.groupIndex
         }
         userData = UUID.randomUUID().toString()
     }.also { physicsWorld.bodies.add(it) }
@@ -99,6 +116,7 @@ object BodyFactory {
             density = config.density
             friction = config.friction
             restitution = config.restitution
+            filter.groupIndex = config.groupIndex
         }
         userData = UUID.randomUUID().toString()
     }.also { physicsWorld.bodies.add(it) }
@@ -148,6 +166,63 @@ object BodyFactory {
                     restitution = 0.0f
                 )
             )
+        }
+    }
+
+    /**
+     * Réseau cristallin 2D (Soft Body destructible) : crée une grille [cols]×[rows]
+     * de petits rectangles dynamiques entre les coins [start] (bas-gauche) et [end] (haut-droite).
+     *
+     * Tous les segments de la grille partagent un **groupIndex négatif** unique,
+     * empêchant toute collision interne (y compris diagonale) entre les blocs de
+     * cette même entité. Les collisions avec les autres corps du monde restent actives.
+     *
+     * Les segments sont ensuite soudés par [JointFactory.weldGrid].
+     *
+     * @param start    Coin bas-gauche du rectangle (repère monde, en mètres).
+     * @param end      Coin haut-droite du rectangle (repère monde, en mètres).
+     * @param cols     Nombre de colonnes de la grille (≥ 2).
+     * @param rows     Nombre de lignes de la grille (≥ 2).
+     * @param material Matériau déterminant la densité des segments.
+     * @return Grille indexée [row][col], de bas en haut et de gauche à droite.
+     */
+    fun createSegmentedGrid(
+        physicsWorld: PhysicsWorld,
+        start: Vector2,
+        end: Vector2,
+        cols: Int = 5,
+        rows: Int = 5,
+        material: MaterialProperties = MaterialProperties.Steel
+    ): List<List<Body>> {
+        require(cols >= 2 && rows >= 2) { "La grille doit avoir au moins 2×2 segments." }
+
+        val groupIndex = allocateGroupIndex()
+
+        val totalWidth  = kotlin.math.abs(end.x - start.x)
+        val totalHeight = kotlin.math.abs(end.y - start.y)
+        val segWidth  = totalWidth  / cols
+        val segHeight = totalHeight / rows
+
+        // Coin bas-gauche réel (en cas d'inversion start/end)
+        val originX = kotlin.math.min(start.x, end.x)
+        val originY = kotlin.math.min(start.y, end.y)
+
+        return (0 until rows).map { row ->
+            (0 until cols).map { col ->
+                val cx = originX + segWidth  * (col + 0.5f)
+                val cy = originY + segHeight * (row + 0.5f)
+                createBox(
+                    physicsWorld,
+                    segWidth, segHeight,
+                    BodyConfig(
+                        position = Vector2(cx, cy),
+                        density = material.density,
+                        friction = 0.4f,
+                        restitution = 0.0f,
+                        groupIndex = groupIndex
+                    )
+                )
+            }
         }
     }
 

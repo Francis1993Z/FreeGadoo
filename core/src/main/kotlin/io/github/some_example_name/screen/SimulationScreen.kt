@@ -116,6 +116,7 @@ class SimulationScreen : KtxScreen {
     ).apply {
         onBeamDrawn = { start, end -> showBeamPropertiesDialog(start, end) }
         onBoxSpawned = { position -> spawnBox(position) }
+        onGridDrawn = { start, end -> showGridPropertiesDialog(start, end) }
     }
 
     // ---- Contrôle caméra ----
@@ -157,6 +158,11 @@ class SimulationScreen : KtxScreen {
         // Prévisualisation de la poutre en cours de tracé
         if (mouseHandler.isDrawingBeam) {
             renderer.renderBeamPreview(mouseHandler.beamStartPoint, mouseHandler.beamEndPoint)
+        }
+
+        // Prévisualisation de la grille en cours de tracé
+        if (mouseHandler.isDrawingGrid) {
+            renderer.renderBeamPreview(mouseHandler.gridStartPoint, mouseHandler.gridEndPoint)
         }
 
         hud.render(
@@ -439,6 +445,48 @@ class SimulationScreen : KtxScreen {
                 JointFactory.createWeld(physicsWorld, target, segment, point)
             }
         }
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Création de grille destructible (Réseau cristallin 2D)
+    // ----------------------------------------------------------------------------------
+
+    /**
+     * Ouvre un [GridPropertiesDialog] sur le Stage VisUI pour configurer
+     * la grille avant création (résolution, matériau).
+     */
+    private fun showGridPropertiesDialog(start: Vector2, end: Vector2) {
+        GridPropertiesDialog(start, end) { params ->
+            createGrid(start, end, params.cols, params.rows, params.material)
+        }.showOn(editorUi.stage)
+    }
+
+    /**
+     * Crée une grille destructible 2D entre [start] et [end].
+     * La grille est une matrice de corps dynamiques soudés
+     * avec des [BeamJoint] (Euler-Bernoulli).
+     *
+     * Le groupIndex négatif partagé empêche les collisions internes
+     * entre tous les segments de la même grille.
+     */
+    private fun createGrid(
+        start: Vector2,
+        end: Vector2,
+        cols: Int,
+        rows: Int,
+        material: MaterialProperties
+    ) {
+        val grid = BodyFactory.createSegmentedGrid(
+            physicsWorld, start, end, cols, rows, material
+        )
+
+        // Calculer les dimensions des segments pour le calcul d'Euler-Bernoulli
+        val totalWidth  = kotlin.math.abs(end.x - start.x)
+        val totalHeight = kotlin.math.abs(end.y - start.y)
+        val segWidth  = totalWidth  / cols
+        val segHeight = totalHeight / rows
+
+        JointFactory.weldGrid(physicsWorld, grid, material, segWidth, segHeight)
     }
 
     // ----------------------------------------------------------------------------------

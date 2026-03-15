@@ -14,5 +14,8 @@ enum class ToolMode {
     DRAW_BEAM,
 
     /** Mode placement : spawner une boîte à chaque clic gauche. */
-    SPAWN_BOX
+    SPAWN_BOX,
+
+    /** Mode création : dessiner un rectangle destructible (réseau cristallin 2D) par clic & glisse. */
+    DRAW_GRID
 }

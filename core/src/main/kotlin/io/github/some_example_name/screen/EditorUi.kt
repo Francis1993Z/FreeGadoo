@@ -37,6 +37,7 @@ class EditorUi(
     private val playPauseButton: VisTextButton
     private val beamToolButton: VisTextButton
     private val spawnBoxButton: VisTextButton
+    private val gridToolButton: VisTextButton
 
     init {
         if (!VisUI.isLoaded()) {
@@ -101,6 +102,17 @@ class EditorUi(
                         onToolModeChanged(newMode)
                     }
                 })
+                add(btn).padRight(4f)
+            }
+
+            gridToolButton = VisTextButton("🔲 Dessiner Grille").also { btn ->
+                btn.addListener(object : com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
+                    override fun clicked(event: com.badlogic.gdx.scenes.scene2d.InputEvent?, x: Float, y: Float) {
+                        val newMode = if (toolModeProvider() == ToolMode.DRAW_GRID)
+                            ToolMode.DRAG_BODY else ToolMode.DRAW_GRID
+                        onToolModeChanged(newMode)
+                    }
+                })
                 add(btn).padRight(8f)
             }
         }
@@ -131,6 +143,10 @@ class EditorUi(
         val boxLabel = if (toolModeProvider() == ToolMode.SPAWN_BOX)
             "✏ [Box ON]" else "📦 Spawn Box"
         spawnBoxButton.setText(boxLabel)
+
+        val gridLabel = if (toolModeProvider() == ToolMode.DRAW_GRID)
+            "✏ [Grille ON]" else "🔲 Dessiner Grille"
+        gridToolButton.setText(gridLabel)
     }
 
     fun act(delta: Float) {

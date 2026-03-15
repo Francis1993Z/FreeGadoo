@@ -75,6 +75,20 @@ class MouseInteractionHandler(
     /** Callback déclenché au clic en mode SPAWN_BOX avec la position monde. */
     var onBoxSpawned: ((position: Vector2) -> Unit)? = null
 
+    // ---- État DRAW_GRID ----
+    /** Point de départ du tracé de grille (coordonnées monde). */
+    val gridStartPoint = Vector2()
+
+    /** Point d'arrivée courant du tracé de grille (coordonnées monde). */
+    val gridEndPoint = Vector2()
+
+    /** Indique qu'un tracé de grille est en cours (entre touchDown et touchUp). */
+    var isDrawingGrid = false
+        private set
+
+    /** Callback déclenché au relâchement du clic en mode DRAW_GRID. */
+    var onGridDrawn: ((start: Vector2, end: Vector2) -> Unit)? = null
+
     // ----------------------------------------------------------------------------------
     // Callback QueryAABB — appelé pour chaque fixture dans la bounding box
     // ----------------------------------------------------------------------------------
@@ -105,6 +119,7 @@ class MouseInteractionHandler(
             ToolMode.DRAG_BODY -> touchDownDragBody(screenX, screenY)
             ToolMode.DRAW_BEAM -> touchDownDrawBeam(screenX, screenY)
             ToolMode.SPAWN_BOX -> touchDownSpawnBox(screenX, screenY)
+            ToolMode.DRAW_GRID -> touchDownDrawGrid(screenX, screenY)
         }
     }
 
@@ -115,6 +130,7 @@ class MouseInteractionHandler(
             ToolMode.DRAG_BODY -> touchDraggedDragBody(screenX, screenY)
             ToolMode.DRAW_BEAM -> touchDraggedDrawBeam(screenX, screenY)
             ToolMode.SPAWN_BOX -> false
+            ToolMode.DRAW_GRID -> touchDraggedDrawGrid(screenX, screenY)
         }
     }
 
@@ -125,6 +141,7 @@ class MouseInteractionHandler(
             ToolMode.DRAG_BODY -> touchUpDragBody()
             ToolMode.DRAW_BEAM -> touchUpDrawBeam()
             ToolMode.SPAWN_BOX -> false
+            ToolMode.DRAW_GRID -> touchUpDrawGrid()
         }
     }
 
@@ -231,6 +248,41 @@ class MouseInteractionHandler(
         tmpVec.set(screenX.toFloat(), screenY.toFloat(), 0f)
         camera.unproject(tmpVec)
         onBoxSpawned?.invoke(Vector2(tmpVec.x, tmpVec.y))
+        return true
+    }
+
+    // ----------------------------------------------------------------------------------
+    // DRAW_GRID — tracé de grille destructible par clic & glisse
+    // ----------------------------------------------------------------------------------
+
+    private fun touchDownDrawGrid(screenX: Int, screenY: Int): Boolean {
+        tmpVec.set(screenX.toFloat(), screenY.toFloat(), 0f)
+        camera.unproject(tmpVec)
+
+        gridStartPoint.set(tmpVec.x, tmpVec.y)
+        gridEndPoint.set(tmpVec.x, tmpVec.y)
+        isDrawingGrid = true
+        return true
+    }
+
+    private fun touchDraggedDrawGrid(screenX: Int, screenY: Int): Boolean {
+        if (!isDrawingGrid) return false
+
+        tmpVec.set(screenX.toFloat(), screenY.toFloat(), 0f)
+        camera.unproject(tmpVec)
+        gridEndPoint.set(tmpVec.x, tmpVec.y)
+        return true
+    }
+
+    private fun touchUpDrawGrid(): Boolean {
+        if (!isDrawingGrid) return false
+
+        isDrawingGrid = false
+
+        // Ignorer les tracés de taille nulle
+        if (gridStartPoint.dst2(gridEndPoint) < 0.01f) return true
+
+        onGridDrawn?.invoke(gridStartPoint.cpy(), gridEndPoint.cpy())
         return true
     }
 }

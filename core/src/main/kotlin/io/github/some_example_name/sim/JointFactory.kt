@@ -108,6 +108,103 @@ object JointFactory {
     }
 
     /**
+     * Soude les segments d'une grille 2D (réseau cristallin) avec des [WeldJoint] élastiques.
+     *
+     * - **Soudures horizontales** (col ↔ col+1 sur chaque ligne) :
+     *   l'épaisseur de flexion est [segHeight] (la hauteur du segment).
+     * - **Soudures verticales** (row ↔ row+1 sur chaque colonne) :
+     *   l'épaisseur de flexion est [segWidth] (la largeur du segment).
+     *
+     * Les torques limites sont calculés selon la formule d'Euler-Bernoulli,
+     * identiquement à [weldBeamSegments].
+     *
+     * @param grid      Grille indexée [row][col] créée par [BodyFactory.createSegmentedGrid].
+     * @param material  Propriétés du matériau (seuils, fréquence, etc.).
+     * @param segWidth  Largeur d'un segment (mètres).
+     * @param segHeight Hauteur d'un segment (mètres).
+     * @return Liste de tous les [BeamJoint] créés (horizontaux puis verticaux).
+     */
+    fun weldGrid(
+        physicsWorld: PhysicsWorld,
+        grid: List<List<Body>>,
+        material: MaterialProperties,
+        segWidth: Float,
+        segHeight: Float
+    ): List<BeamJoint> {
+        val rows = grid.size
+        val cols = grid[0].size
+        val result = mutableListOf<BeamJoint>()
+
+        // --- Pré-calcul des torques pour les soudures HORIZONTALES (h = segHeight) ---
+        val bH = 1.0f
+        val hH = segHeight
+        val iH = (bH * Math.pow(hH.toDouble(), 3.0)).toFloat() / 12f
+        val yH = hH / 2f
+        val yieldTorqueH    = ((material.yieldStressMPa * 1_000_000f) * iH) / yH
+        val ultimateTorqueH = ((material.ultimateStressMPa * 1_000_000f) * iH) / yH
+
+        // --- Pré-calcul des torques pour les soudures VERTICALES (h = segWidth) ---
+        val bV = 1.0f
+        val hV = segWidth
+        val iV = (bV * Math.pow(hV.toDouble(), 3.0)).toFloat() / 12f
+        val yV = hV / 2f
+        val yieldTorqueV    = ((material.yieldStressMPa * 1_000_000f) * iV) / yV
+        val ultimateTorqueV = ((material.ultimateStressMPa * 1_000_000f) * iV) / yV
+
+        // --- Soudures HORIZONTALES (voisins gauche-droite) ---
+        for (row in 0 until rows) {
+            for (col in 0 until cols - 1) {
+                val bodyA = grid[row][col]
+                val bodyB = grid[row][col + 1]
+                val anchor = Vector2(bodyA.position).add(bodyB.position).scl(0.5f)
+
+                val def = WeldJointDef().apply {
+                    initialize(bodyA, bodyB, anchor)
+                    frequencyHz  = material.frequencyHz
+                    dampingRatio = material.dampingRatio
+                    collideConnected = false
+                }
+                val weldJoint = physicsWorld.world.createJoint(def) as WeldJoint
+                result.add(
+                    BeamJoint(
+                        joint = weldJoint,
+                        material = material,
+                        yieldTorque = yieldTorqueH,
+                        ultimateTorque = ultimateTorqueH
+                    ).also { physicsWorld.beamJoints.add(it) }
+                )
+            }
+        }
+
+        // --- Soudures VERTICALES (voisins bas-haut) ---
+        for (row in 0 until rows - 1) {
+            for (col in 0 until cols) {
+                val bodyA = grid[row][col]
+                val bodyB = grid[row + 1][col]
+                val anchor = Vector2(bodyA.position).add(bodyB.position).scl(0.5f)
+
+                val def = WeldJointDef().apply {
+                    initialize(bodyA, bodyB, anchor)
+                    frequencyHz  = material.frequencyHz
+                    dampingRatio = material.dampingRatio
+                    collideConnected = false
+                }
+                val weldJoint = physicsWorld.world.createJoint(def) as WeldJoint
+                result.add(
+                    BeamJoint(
+                        joint = weldJoint,
+                        material = material,
+                        yieldTorque = yieldTorqueV,
+                        ultimateTorque = ultimateTorqueV
+                    ).also { physicsWorld.beamJoints.add(it) }
+                )
+            }
+        }
+
+        return result
+    }
+
+    /**
      * Soude les segments d'une poutre les uns aux autres avec des [WeldJoint] élastiques.
      *
      * Pour chaque paire (i, i+1) de [segments] :
