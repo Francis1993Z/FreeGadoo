@@ -73,18 +73,25 @@ class HudRenderer : Disposable {
         stepCount: Long,
         camera: OrthographicCamera,
         selectedBodyIndex: Int = 0,
-        selectedBeamJoint: io.github.some_example_name.sim.BeamJoint? = null
+        selectedBeamJoint: io.github.some_example_name.sim.BeamJoint? = null,
+        flags: DebugDrawFlags = DebugDrawFlags()
     ) {
-        renderVectors(physicsWorld, camera)
-        renderBeamJointAnalysis(selectedBeamJoint, camera)
-        renderOverlay(physicsWorld, state, stepCount, selectedBodyIndex)
+        renderVectors(physicsWorld, camera, flags)
+        if (flags.showBeamJointAnalysis) {
+            renderBeamJointAnalysis(selectedBeamJoint, camera)
+        }
+        if (flags.showOverlay) {
+            renderOverlay(physicsWorld, state, stepCount, selectedBodyIndex)
+        }
     }
 
     // ----------------------------------------------------------------------------------
     // Vecteurs dans l'espace monde
     // ----------------------------------------------------------------------------------
 
-    private fun renderVectors(physicsWorld: PhysicsWorld, camera: OrthographicCamera) {
+    private fun renderVectors(physicsWorld: PhysicsWorld, camera: OrthographicCamera, flags: DebugDrawFlags) {
+        if (!flags.showVelocityVectors && !flags.showGravityVectors) return
+
         shapeRenderer.projectionMatrix = camera.combined
         shapeRenderer.use(ShapeRenderer.ShapeType.Line) {
             physicsWorld.bodies.forEach { body ->
@@ -92,18 +99,22 @@ class HudRenderer : Disposable {
                 val origin = body.position
 
                 // Vecteur vitesse linéaire (vert)
-                val vel = body.linearVelocity
-                if (vel.len2() > 0.001f) {
-                    tmpVec.set(origin).add(vel.x * velocityScale, vel.y * velocityScale)
-                    drawArrow(shapeRenderer, origin, tmpVec, Color.GREEN)
+                if (flags.showVelocityVectors) {
+                    val vel = body.linearVelocity
+                    if (vel.len2() > 0.001f) {
+                        tmpVec.set(origin).add(vel.x * velocityScale, vel.y * velocityScale)
+                        drawArrow(shapeRenderer, origin, tmpVec, Color.GREEN)
+                    }
                 }
 
                 // Vecteur gravité (rouge) — direction normalisée × longueur fixe
-                val g = physicsWorld.gravity
-                if (g.len2() > 0.001f) {
-                    val gn = tmpVec.set(g).nor().scl(gravityArrowLength)
-                    val gTip = Vector2(origin).add(gn)
-                    drawArrow(shapeRenderer, origin, gTip, Color.RED)
+                if (flags.showGravityVectors) {
+                    val g = physicsWorld.gravity
+                    if (g.len2() > 0.001f) {
+                        val gn = tmpVec.set(g).nor().scl(gravityArrowLength)
+                        val gTip = Vector2(origin).add(gn)
+                        drawArrow(shapeRenderer, origin, gTip, Color.RED)
+                    }
                 }
             }
         }

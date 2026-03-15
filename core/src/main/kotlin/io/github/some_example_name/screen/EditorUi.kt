@@ -2,12 +2,16 @@ package io.github.some_example_name.screen
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.scenes.scene2d.Stage
+import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener
 import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.Disposable
 import com.badlogic.gdx.utils.viewport.ScreenViewport
 import com.kotcrab.vis.ui.VisUI
+import com.kotcrab.vis.ui.widget.VisCheckBox
+import com.kotcrab.vis.ui.widget.VisLabel
 import com.kotcrab.vis.ui.widget.VisTable
 import com.kotcrab.vis.ui.widget.VisTextButton
+import io.github.some_example_name.render.DebugDrawFlags
 import io.github.some_example_name.sim.SimulationState
 
 /**
@@ -34,10 +38,15 @@ class EditorUi(
 
     val stage: Stage
 
+    /** Drapeaux de debug partagés avec les renderers. */
+    val debugFlags = DebugDrawFlags()
+
     private val playPauseButton: VisTextButton
     private val beamToolButton: VisTextButton
     private val spawnBoxButton: VisTextButton
     private val gridToolButton: VisTextButton
+    private val debugPanelTable: VisTable
+    private val debugToggleButton: VisTextButton
 
     init {
         if (!VisUI.isLoaded()) {
@@ -117,12 +126,66 @@ class EditorUi(
             }
         }
 
-        // Placer la toolbar en haut de l'écran
+        // ---- Panneau Debug (côté droit, dépliable) ----
+        debugPanelTable = VisTable(true).apply {
+            setBackground("window-bg")
+            defaults().left().padLeft(6f).padRight(6f)
+
+            add(VisLabel("── Box2D ──")).colspan(1).padTop(4f).row()
+            addFlag("Bodies", debugFlags.drawBodies) { debugFlags.drawBodies = it }
+            addFlag("Joints", debugFlags.drawJoints) { debugFlags.drawJoints = it }
+            addFlag("AABBs", debugFlags.drawAABBs) { debugFlags.drawAABBs = it }
+            addFlag("Inactifs", debugFlags.drawInactiveBodies) { debugFlags.drawInactiveBodies = it }
+            addFlag("Vélocités (B2D)", debugFlags.drawVelocities) { debugFlags.drawVelocities = it }
+            addFlag("Contacts", debugFlags.drawContacts) { debugFlags.drawContacts = it }
+
+            add(VisLabel("── Vecteurs ──")).colspan(1).padTop(8f).row()
+            addFlag("Flèches Vitesse", debugFlags.showVelocityVectors) { debugFlags.showVelocityVectors = it }
+            addFlag("Flèches Gravité", debugFlags.showGravityVectors) { debugFlags.showGravityVectors = it }
+
+            add(VisLabel("── Overlay ──")).colspan(1).padTop(8f).row()
+            addFlag("Texte HUD", debugFlags.showOverlay) { debugFlags.showOverlay = it }
+            addFlag("Analyse RDM", debugFlags.showBeamJointAnalysis) { debugFlags.showBeamJointAnalysis = it }
+        }
+        debugPanelTable.isVisible = false
+
+        debugToggleButton = VisTextButton("🔧 Debug").also { btn ->
+            btn.addListener(object : com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
+                override fun clicked(event: com.badlogic.gdx.scenes.scene2d.InputEvent?, x: Float, y: Float) {
+                    debugPanelTable.isVisible = !debugPanelTable.isVisible
+                }
+            })
+        }
+
+        // Ajouter le bouton debug à la toolbar
+        toolbar.add().width(16f)
+        toolbar.add(debugToggleButton).padRight(8f)
+
+        // Placer la toolbar en haut et le panneau debug à droite
         val root = VisTable()
         root.setFillParent(true)
         root.top()
-        root.add(toolbar).expandX().fillX()
+        root.add(toolbar).expandX().fillX().colspan(2).row()
+
+        // Ligne du contenu : espace vide à gauche, panneau debug à droite
+        root.add().expand().fill()  // espace central
+        root.add(debugPanelTable).top().right().padTop(4f).padRight(4f)
+
         stage.addActor(root)
+    }
+
+    /**
+     * Helper pour ajouter une checkbox au panneau debug.
+     */
+    private fun VisTable.addFlag(label: String, initial: Boolean, onChanged: (Boolean) -> Unit) {
+        val cb = VisCheckBox(label)
+        cb.isChecked = initial
+        cb.addListener(object : ChangeListener() {
+            override fun changed(event: ChangeEvent?, actor: com.badlogic.gdx.scenes.scene2d.Actor?) {
+                onChanged(cb.isChecked)
+            }
+        })
+        add(cb).row()
     }
 
     /**

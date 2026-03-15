@@ -30,14 +30,7 @@ class SimulationRenderer(
     private val camera: OrthographicCamera
 ) : Disposable {
 
-    private val debugRenderer = Box2DDebugRenderer(
-        /* drawBodies      */ true,
-        /* drawJoints      */ true,
-        /* drawAABBs       */ false,
-        /* drawInactiveBodies */ true,
-        /* drawVelocities  */ true,
-        /* drawContacts    */ true
-    )
+    private val debugRenderer = Box2DDebugRenderer()
 
     private val shapeRenderer = ShapeRenderer()
     private val batch = SpriteBatch()
@@ -55,9 +48,17 @@ class SimulationRenderer(
     private val previewColor = Color(1f, 0.8f, 0f, 0.7f)
 
     /** Appelé à chaque frame, après [OrthographicCamera.update]. */
-    fun render() {
+    fun render(flags: DebugDrawFlags = DebugDrawFlags()) {
         Gdx.gl.glClearColor(0.15f, 0.15f, 0.2f, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
+
+        debugRenderer.isDrawBodies = flags.drawBodies
+        debugRenderer.isDrawJoints = flags.drawJoints
+        debugRenderer.isDrawAABBs = flags.drawAABBs
+        debugRenderer.isDrawInactiveBodies = flags.drawInactiveBodies
+        debugRenderer.isDrawVelocities = flags.drawVelocities
+        debugRenderer.isDrawContacts = flags.drawContacts
+
         debugRenderer.render(world, camera.combined)
     }
 

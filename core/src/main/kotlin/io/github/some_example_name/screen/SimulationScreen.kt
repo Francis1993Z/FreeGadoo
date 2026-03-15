@@ -153,7 +153,7 @@ class SimulationScreen : KtxScreen {
         handleInput()
         advancePhysics(delta)
         camera.update()
-        renderer.render()
+        renderer.render(editorUi.debugFlags)
 
         // Prévisualisation de la poutre en cours de tracé
         if (mouseHandler.isDrawingBeam) {
@@ -171,7 +171,8 @@ class SimulationScreen : KtxScreen {
             stepCount = stepCount,
             camera = camera,
             selectedBodyIndex = selectedBodyIndex,
-            selectedBeamJoint = selectedBeamJoint
+            selectedBeamJoint = selectedBeamJoint,
+            flags = editorUi.debugFlags
         )
         editorUi.act(delta)
         editorUi.draw()
