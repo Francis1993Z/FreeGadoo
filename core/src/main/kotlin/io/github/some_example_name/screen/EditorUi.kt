@@ -13,6 +13,7 @@ import com.kotcrab.vis.ui.widget.VisTable
 import com.kotcrab.vis.ui.widget.VisTextButton
 import io.github.some_example_name.render.DebugDrawFlags
 import io.github.some_example_name.sim.SimulationState
+import io.github.some_example_name.telemetry.TelemetryLogger
 
 /**
  * Interface utilisateur de l'éditeur Bac à Sable.
@@ -33,7 +34,9 @@ class EditorUi(
     private val onClear: () -> Unit,
     private val stateProvider: () -> SimulationState,
     private val onToolModeChanged: (ToolMode) -> Unit = {},
-    private val toolModeProvider: () -> ToolMode = { ToolMode.DRAG_BODY }
+    private val toolModeProvider: () -> ToolMode = { ToolMode.DRAG_BODY },
+    private val onToggleRecording: () -> Unit = {},
+    private val telemetryProvider: () -> TelemetryLogger? = { null }
 ) : Disposable {
 
     val stage: Stage
@@ -46,6 +49,7 @@ class EditorUi(
     private val spawnBoxButton: VisTextButton
     private val gridToolButton: VisTextButton
     private val deleteToolButton: VisTextButton
+    private val recordButton: VisTextButton
     private val debugPanelTable: VisTable
     private val debugToggleButton: VisTextButton
 
@@ -135,6 +139,18 @@ class EditorUi(
                         val newMode = if (toolModeProvider() == ToolMode.DELETE_AREA)
                             ToolMode.DRAG_BODY else ToolMode.DELETE_AREA
                         onToolModeChanged(newMode)
+                    }
+                })
+                add(btn).padRight(4f)
+            }
+
+            // Séparateur visuel
+            add().width(16f)
+
+            recordButton = VisTextButton("📊 Logger Données").also { btn ->
+                btn.addListener(object : com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
+                    override fun clicked(event: com.badlogic.gdx.scenes.scene2d.InputEvent?, x: Float, y: Float) {
+                        onToggleRecording()
                     }
                 })
                 add(btn).padRight(8f)
@@ -229,6 +245,10 @@ class EditorUi(
         val deleteLabel = if (toolModeProvider() == ToolMode.DELETE_AREA)
             "✏ [Suppr ON]" else "🗑 Supprimer Zone"
         deleteToolButton.setText(deleteLabel)
+
+        val tl = telemetryProvider()
+        val recLabel = if (tl?.isRecording == true) "⏺ [LOGGING]" else "📊 Logger Données"
+        recordButton.setText(recLabel)
     }
 
     fun act(delta: Float) {

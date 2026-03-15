@@ -52,13 +52,13 @@ class PhysicsWorld(
      * Avance le monde Box2D d'un pas fixe.
      *
      * @param timeStep  Durée du pas en secondes (typiquement 1/60).
-     * @param velIter   Itérations du solveur de vitesse (recommandé : 6–8).
-     * @param posIter   Itérations du solveur de position (recommandé : 2–3).
+     * @param velIter   Itérations du solveur de vitesse (défaut : 20 pour rigidité des chaînes de WeldJoint).
+     * @param posIter   Itérations du solveur de position (défaut : 10 pour éviter le ghosting sous forte pression).
      */
     fun step(
         timeStep: Float,
-        velIter: Int = 6,
-        posIter: Int = 2
+        velIter: Int = 20,
+        posIter: Int = 10
     ) = world.step(timeStep, velIter, posIter)
 
     /**

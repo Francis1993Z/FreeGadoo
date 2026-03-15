@@ -21,6 +21,7 @@ import io.github.some_example_name.sim.MaterialProperties
 import io.github.some_example_name.sim.PhysicsWorld
 import io.github.some_example_name.sim.SimulationState
 import com.badlogic.gdx.physics.box2d.joints.WeldJointDef
+import io.github.some_example_name.telemetry.TelemetryLogger
 
 /**
  * Écran principal de FreeGadoo.
@@ -91,13 +92,19 @@ class SimulationScreen : KtxScreen {
     // ---- Rendus ----
     private val renderer = SimulationRenderer(physicsWorld.world, camera)
     private val hud = HudRenderer()
+
+    // ---- Télémétrie NDJSON (10 snapshots/sec, inactif par défaut) ----
+    private val telemetryLogger = TelemetryLogger(logFrequencyHz = 10f)
+
     private val editorUi = EditorUi(
         onTogglePause     = { togglePause() },
         onStepOnce        = { stepOnce() },
         onClear           = { clearScene() },
         stateProvider     = { simState },
         onToolModeChanged = { setToolMode(it) },
-        toolModeProvider  = { currentTool }
+        toolModeProvider  = { currentTool },
+        onToggleRecording = { toggleRecording() },
+        telemetryProvider = { telemetryLogger }
     )
 
     // ---- Compteur de temps physique ----
@@ -219,6 +226,7 @@ class SimulationScreen : KtxScreen {
                 while (accumulator >= FIXED_STEP) {
                     physicsWorld.step(FIXED_STEP)
                     checkBeamStress(FIXED_STEP)
+                    telemetryLogger.tick(physicsWorld, stepCount, FIXED_STEP)
                     stepCount++
                     accumulator -= FIXED_STEP
                 }
@@ -231,6 +239,7 @@ class SimulationScreen : KtxScreen {
             SimulationState.SteppingOnce -> {
                 physicsWorld.step(FIXED_STEP)
                 checkBeamStress(FIXED_STEP)
+                telemetryLogger.tick(physicsWorld, stepCount, FIXED_STEP)
                 stepCount++
                 // Retour immédiat en pause après un seul pas.
                 simState = SimulationState.Paused
@@ -321,6 +330,15 @@ class SimulationScreen : KtxScreen {
         }
     }
 
+    /** Bascule l'enregistrement télémétrie (start/stop). */
+    fun toggleRecording() {
+        if (telemetryLogger.isRecording) {
+            telemetryLogger.stop()
+        } else {
+            telemetryLogger.start()
+        }
+    }
+
     /** Force la mise en pause de la simulation (différent de KtxScreen.pause). */
     fun pauseSimulation() {
         simState = SimulationState.Paused
@@ -352,6 +370,7 @@ class SimulationScreen : KtxScreen {
         selectedBeamJoint = null
         selectedBodyIndex = 0
         physicsWorld.clear()
+        telemetryLogger.reset()
     }
 
     /** Change le mode d'outil et synchronise le MouseInteractionHandler. */
@@ -652,6 +671,7 @@ class SimulationScreen : KtxScreen {
         renderer.disposeSafely()
         physicsWorld.disposeSafely()
         hud.disposeSafely()
+        telemetryLogger.disposeSafely()
     }
 
     // ----------------------------------------------------------------------------------
