@@ -45,6 +45,7 @@ class EditorUi(
     private val beamToolButton: VisTextButton
     private val spawnBoxButton: VisTextButton
     private val gridToolButton: VisTextButton
+    private val deleteToolButton: VisTextButton
     private val debugPanelTable: VisTable
     private val debugToggleButton: VisTextButton
 
@@ -119,6 +120,20 @@ class EditorUi(
                     override fun clicked(event: com.badlogic.gdx.scenes.scene2d.InputEvent?, x: Float, y: Float) {
                         val newMode = if (toolModeProvider() == ToolMode.DRAW_GRID)
                             ToolMode.DRAG_BODY else ToolMode.DRAW_GRID
+                        onToolModeChanged(newMode)
+                    }
+                })
+                add(btn).padRight(4f)
+            }
+
+            // Séparateur visuel
+            add().width(16f)
+
+            deleteToolButton = VisTextButton("🗑 Supprimer Zone").also { btn ->
+                btn.addListener(object : com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
+                    override fun clicked(event: com.badlogic.gdx.scenes.scene2d.InputEvent?, x: Float, y: Float) {
+                        val newMode = if (toolModeProvider() == ToolMode.DELETE_AREA)
+                            ToolMode.DRAG_BODY else ToolMode.DELETE_AREA
                         onToolModeChanged(newMode)
                     }
                 })
@@ -210,6 +225,10 @@ class EditorUi(
         val gridLabel = if (toolModeProvider() == ToolMode.DRAW_GRID)
             "✏ [Grille ON]" else "🔲 Dessiner Grille"
         gridToolButton.setText(gridLabel)
+
+        val deleteLabel = if (toolModeProvider() == ToolMode.DELETE_AREA)
+            "✏ [Suppr ON]" else "🗑 Supprimer Zone"
+        deleteToolButton.setText(deleteLabel)
     }
 
     fun act(delta: Float) {

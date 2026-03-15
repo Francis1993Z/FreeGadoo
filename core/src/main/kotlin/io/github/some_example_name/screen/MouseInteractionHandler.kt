@@ -89,6 +89,20 @@ class MouseInteractionHandler(
     /** Callback déclenché au relâchement du clic en mode DRAW_GRID. */
     var onGridDrawn: ((start: Vector2, end: Vector2) -> Unit)? = null
 
+    // ---- État DELETE_AREA ----
+    /** Point de départ du rectangle de suppression (coordonnées monde). */
+    val deleteStartPoint = Vector2()
+
+    /** Point d'arrivée courant du rectangle de suppression (coordonnées monde). */
+    val deleteEndPoint = Vector2()
+
+    /** Indique qu'un tracé de suppression est en cours (entre touchDown et touchUp). */
+    var isDeletingArea = false
+        private set
+
+    /** Callback déclenché au relâchement du clic en mode DELETE_AREA. */
+    var onAreaDeleted: ((start: Vector2, end: Vector2) -> Unit)? = null
+
     // ----------------------------------------------------------------------------------
     // Callback QueryAABB — appelé pour chaque fixture dans la bounding box
     // ----------------------------------------------------------------------------------
@@ -120,6 +134,7 @@ class MouseInteractionHandler(
             ToolMode.DRAW_BEAM -> touchDownDrawBeam(screenX, screenY)
             ToolMode.SPAWN_BOX -> touchDownSpawnBox(screenX, screenY)
             ToolMode.DRAW_GRID -> touchDownDrawGrid(screenX, screenY)
+            ToolMode.DELETE_AREA -> touchDownDeleteArea(screenX, screenY)
         }
     }
 
@@ -131,6 +146,7 @@ class MouseInteractionHandler(
             ToolMode.DRAW_BEAM -> touchDraggedDrawBeam(screenX, screenY)
             ToolMode.SPAWN_BOX -> false
             ToolMode.DRAW_GRID -> touchDraggedDrawGrid(screenX, screenY)
+            ToolMode.DELETE_AREA -> touchDraggedDeleteArea(screenX, screenY)
         }
     }
 
@@ -142,6 +158,7 @@ class MouseInteractionHandler(
             ToolMode.DRAW_BEAM -> touchUpDrawBeam()
             ToolMode.SPAWN_BOX -> false
             ToolMode.DRAW_GRID -> touchUpDrawGrid()
+            ToolMode.DELETE_AREA -> touchUpDeleteArea()
         }
     }
 
@@ -283,6 +300,41 @@ class MouseInteractionHandler(
         if (gridStartPoint.dst2(gridEndPoint) < 0.01f) return true
 
         onGridDrawn?.invoke(gridStartPoint.cpy(), gridEndPoint.cpy())
+        return true
+    }
+
+    // ----------------------------------------------------------------------------------
+    // DELETE_AREA — suppression de corps par rectangle de sélection
+    // ----------------------------------------------------------------------------------
+
+    private fun touchDownDeleteArea(screenX: Int, screenY: Int): Boolean {
+        tmpVec.set(screenX.toFloat(), screenY.toFloat(), 0f)
+        camera.unproject(tmpVec)
+
+        deleteStartPoint.set(tmpVec.x, tmpVec.y)
+        deleteEndPoint.set(tmpVec.x, tmpVec.y)
+        isDeletingArea = true
+        return true
+    }
+
+    private fun touchDraggedDeleteArea(screenX: Int, screenY: Int): Boolean {
+        if (!isDeletingArea) return false
+
+        tmpVec.set(screenX.toFloat(), screenY.toFloat(), 0f)
+        camera.unproject(tmpVec)
+        deleteEndPoint.set(tmpVec.x, tmpVec.y)
+        return true
+    }
+
+    private fun touchUpDeleteArea(): Boolean {
+        if (!isDeletingArea) return false
+
+        isDeletingArea = false
+
+        // Ignorer les tracés de taille nulle
+        if (deleteStartPoint.dst2(deleteEndPoint) < 0.01f) return true
+
+        onAreaDeleted?.invoke(deleteStartPoint.cpy(), deleteEndPoint.cpy())
         return true
     }
 }

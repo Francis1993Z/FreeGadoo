@@ -95,6 +95,38 @@ class SimulationRenderer(
         Gdx.gl.glDisable(GL20.GL_BLEND)
     }
 
+    /**
+     * Dessine un rectangle de sélection rouge semi-transparent entre [start] et [end],
+     * utilisé pour la prévisualisation de l'outil de suppression par zone.
+     */
+    fun renderDeleteAreaPreview(start: Vector2, end: Vector2) {
+        val minX = kotlin.math.min(start.x, end.x)
+        val minY = kotlin.math.min(start.y, end.y)
+        val maxX = kotlin.math.max(start.x, end.x)
+        val maxY = kotlin.math.max(start.y, end.y)
+        val w = maxX - minX
+        val h = maxY - minY
+
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+
+        shapeRenderer.projectionMatrix = camera.combined
+
+        // Fond rouge semi-transparent
+        shapeRenderer.use(ShapeRenderer.ShapeType.Filled) {
+            shapeRenderer.color = Color(1f, 0f, 0f, 0.15f)
+            shapeRenderer.rect(minX, minY, w, h)
+        }
+
+        // Bordure rouge vive
+        shapeRenderer.use(ShapeRenderer.ShapeType.Line) {
+            shapeRenderer.color = Color(1f, 0.2f, 0.2f, 0.85f)
+            shapeRenderer.rect(minX, minY, w, h)
+        }
+
+        Gdx.gl.glDisable(GL20.GL_BLEND)
+    }
+
     override fun dispose() {
         debugRenderer.dispose()
         shapeRenderer.dispose()

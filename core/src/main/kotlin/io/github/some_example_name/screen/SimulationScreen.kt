@@ -117,6 +117,23 @@ class SimulationScreen : KtxScreen {
         onBeamDrawn = { start, end -> showBeamPropertiesDialog(start, end) }
         onBoxSpawned = { position -> spawnBox(position) }
         onGridDrawn = { start, end -> showGridPropertiesDialog(start, end) }
+        onAreaDeleted = { start, end ->
+            physicsWorld.deleteArea(start, end)
+
+            // ── Fix Dangling Pointers côté appelant ──
+            // Après deleteArea(), les joints et corps natifs sont détruits.
+            // Si selectedBeamJoint référençait un joint supprimé, le HUD
+            // (renderBeamJointAnalysis) tenterait d'accéder à joint.anchorA
+            // sur un pointeur JNI mort → Segfault.
+            // De même, selectedBodyIndex pourrait dépasser la taille de la
+            // liste bodies après suppression → IndexOutOfBoundsException.
+            if (selectedBeamJoint != null && selectedBeamJoint !in physicsWorld.beamJoints) {
+                selectedBeamJoint = null
+            }
+            if (selectedBodyIndex >= physicsWorld.bodies.size) {
+                selectedBodyIndex = (physicsWorld.bodies.size - 1).coerceAtLeast(0)
+            }
+        }
     }
 
     // ---- Contrôle caméra ----
@@ -163,6 +180,11 @@ class SimulationScreen : KtxScreen {
         // Prévisualisation de la grille en cours de tracé
         if (mouseHandler.isDrawingGrid) {
             renderer.renderBeamPreview(mouseHandler.gridStartPoint, mouseHandler.gridEndPoint)
+        }
+
+        // Prévisualisation du rectangle de suppression
+        if (mouseHandler.isDeletingArea) {
+            renderer.renderDeleteAreaPreview(mouseHandler.deleteStartPoint, mouseHandler.deleteEndPoint)
         }
 
         hud.render(

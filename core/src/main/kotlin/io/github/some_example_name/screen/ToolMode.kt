@@ -17,5 +17,8 @@ enum class ToolMode {
     SPAWN_BOX,
 
     /** Mode création : dessiner un rectangle destructible (réseau cristallin 2D) par clic & glisse. */
-    DRAW_GRID
+    DRAW_GRID,
+
+    /** Mode suppression : dessiner un rectangle pour supprimer les corps dans la zone. */
+    DELETE_AREA
 }
