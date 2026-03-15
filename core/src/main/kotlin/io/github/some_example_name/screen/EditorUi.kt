@@ -21,13 +21,12 @@ import io.github.some_example_name.sim.SimulationState
  * @param onTogglePause Callback déclenché par le bouton Play/Pause.
  * @param onStepOnce    Callback déclenché par le bouton Step.
  * @param onClear       Callback déclenché par le bouton Clear.
- * @param onSpawnBox    Callback déclenché par le bouton Spawn Box.
+ * @param onToolModeChanged Callback déclenché par les boutons de mode (Poutre, Spawn Box).
  */
 class EditorUi(
     private val onTogglePause: () -> Unit,
     private val onStepOnce: () -> Unit,
     private val onClear: () -> Unit,
-    private val onSpawnBox: () -> Unit,
     private val stateProvider: () -> SimulationState,
     private val onToolModeChanged: (ToolMode) -> Unit = {},
     private val toolModeProvider: () -> ToolMode = { ToolMode.DRAG_BODY }
@@ -37,6 +36,7 @@ class EditorUi(
 
     private val playPauseButton: VisTextButton
     private val beamToolButton: VisTextButton
+    private val spawnBoxButton: VisTextButton
 
     init {
         if (!VisUI.isLoaded()) {
@@ -79,10 +79,12 @@ class EditorUi(
                 add(btn).padRight(4f)
             }
 
-            val spawnBtn = VisTextButton("📦 Spawn Box").also { btn ->
+            spawnBoxButton = VisTextButton("📦 Spawn Box").also { btn ->
                 btn.addListener(object : com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
                     override fun clicked(event: com.badlogic.gdx.scenes.scene2d.InputEvent?, x: Float, y: Float) {
-                        onSpawnBox()
+                        val newMode = if (toolModeProvider() == ToolMode.SPAWN_BOX)
+                            ToolMode.DRAG_BODY else ToolMode.SPAWN_BOX
+                        onToolModeChanged(newMode)
                     }
                 })
                 add(btn).padRight(4f)
@@ -125,6 +127,10 @@ class EditorUi(
         val beamLabel = if (toolModeProvider() == ToolMode.DRAW_BEAM)
             "✏ [Poutre ON]" else "📐 Dessiner Poutre"
         beamToolButton.setText(beamLabel)
+
+        val boxLabel = if (toolModeProvider() == ToolMode.SPAWN_BOX)
+            "✏ [Box ON]" else "📦 Spawn Box"
+        spawnBoxButton.setText(boxLabel)
     }
 
     fun act(delta: Float) {

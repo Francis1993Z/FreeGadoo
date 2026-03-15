@@ -72,6 +72,9 @@ class MouseInteractionHandler(
     /** Callback déclenché au relâchement du clic en mode DRAW_BEAM. */
     var onBeamDrawn: ((start: Vector2, end: Vector2) -> Unit)? = null
 
+    /** Callback déclenché au clic en mode SPAWN_BOX avec la position monde. */
+    var onBoxSpawned: ((position: Vector2) -> Unit)? = null
+
     // ----------------------------------------------------------------------------------
     // Callback QueryAABB — appelé pour chaque fixture dans la bounding box
     // ----------------------------------------------------------------------------------
@@ -101,6 +104,7 @@ class MouseInteractionHandler(
         return when (toolMode) {
             ToolMode.DRAG_BODY -> touchDownDragBody(screenX, screenY)
             ToolMode.DRAW_BEAM -> touchDownDrawBeam(screenX, screenY)
+            ToolMode.SPAWN_BOX -> touchDownSpawnBox(screenX, screenY)
         }
     }
 
@@ -110,6 +114,7 @@ class MouseInteractionHandler(
         return when (toolMode) {
             ToolMode.DRAG_BODY -> touchDraggedDragBody(screenX, screenY)
             ToolMode.DRAW_BEAM -> touchDraggedDrawBeam(screenX, screenY)
+            ToolMode.SPAWN_BOX -> false
         }
     }
 
@@ -119,6 +124,7 @@ class MouseInteractionHandler(
         return when (toolMode) {
             ToolMode.DRAG_BODY -> touchUpDragBody()
             ToolMode.DRAW_BEAM -> touchUpDrawBeam()
+            ToolMode.SPAWN_BOX -> false
         }
     }
 
@@ -214,6 +220,17 @@ class MouseInteractionHandler(
         if (beamStartPoint.dst2(beamEndPoint) < 0.01f) return true
 
         onBeamDrawn?.invoke(beamStartPoint.cpy(), beamEndPoint.cpy())
+        return true
+    }
+
+    // ----------------------------------------------------------------------------------
+    // SPAWN_BOX — placement de boîte au clic
+    // ----------------------------------------------------------------------------------
+
+    private fun touchDownSpawnBox(screenX: Int, screenY: Int): Boolean {
+        tmpVec.set(screenX.toFloat(), screenY.toFloat(), 0f)
+        camera.unproject(tmpVec)
+        onBoxSpawned?.invoke(Vector2(tmpVec.x, tmpVec.y))
         return true
     }
 }

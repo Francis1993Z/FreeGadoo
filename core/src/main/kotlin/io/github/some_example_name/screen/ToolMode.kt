@@ -11,5 +11,8 @@ enum class ToolMode {
     DRAG_BODY,
 
     /** Mode création : dessiner une poutre par clic & glisse. */
-    DRAW_BEAM
+    DRAW_BEAM,
+
+    /** Mode placement : spawner une boîte à chaque clic gauche. */
+    SPAWN_BOX
 }

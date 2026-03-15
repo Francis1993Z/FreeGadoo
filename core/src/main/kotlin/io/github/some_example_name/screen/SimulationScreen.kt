@@ -95,7 +95,6 @@ class SimulationScreen : KtxScreen {
         onTogglePause     = { togglePause() },
         onStepOnce        = { stepOnce() },
         onClear           = { clearScene() },
-        onSpawnBox        = { spawnBox() },
         stateProvider     = { simState },
         onToolModeChanged = { setToolMode(it) },
         toolModeProvider  = { currentTool }
@@ -116,6 +115,7 @@ class SimulationScreen : KtxScreen {
         camera = camera
     ).apply {
         onBeamDrawn = { start, end -> showBeamPropertiesDialog(start, end) }
+        onBoxSpawned = { position -> spawnBox(position) }
     }
 
     // ---- Contrôle caméra ----
@@ -331,12 +331,11 @@ class SimulationScreen : KtxScreen {
         mouseHandler.toolMode = mode
     }
 
-    /** Instancie une boîte dynamique 1×1 au centre de la vue courante. */
-    fun spawnBox() {
-        val center = Vector2(camera.position.x, camera.position.y)
+    /** Instancie une boîte dynamique 1×1 à la position donnée (ou au centre caméra par défaut). */
+    fun spawnBox(position: Vector2 = Vector2(camera.position.x, camera.position.y)) {
         BodyFactory.createBox(
             physicsWorld, 1f, 1f,
-            BodyConfig(position = center, density = 1f)
+            BodyConfig(position = position, density = 1f)
         )
     }
 
